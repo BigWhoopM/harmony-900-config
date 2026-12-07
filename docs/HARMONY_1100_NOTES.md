@@ -67,7 +67,10 @@ gegen ihre 1100-Tests/Doku prüfen — Findings beisteuern statt Parallel-RE.**
 0. **Afterglow zuerst:** 1100 mit der Afterglow-App lesen (experimental; Auto-Backup
    landet im `Dumps`-Ordner) → prüfen, was läuft (Activity Screens, Remote Assistant,
    Button-Mapping). Ihre `tests/test_1100_*` + `docs/harmony_pk/` als Referenz;
-   Lücken = Contribution-Kandidaten, kein Parallel-RE.
+   Lücken lokal dokumentieren — **ob/wie wir sie bei Afterglow melden, nur nach
+   Rücksprache mit Stefan** (KI-Bezug ist dort u. U. ungern gesehen; keine
+   KI-generierten Codes beisteuern; Befunde ggf. als reine, hardware-verifizierte
+   Bug-Reports ohne Code).
 1. **900 abziehen** (gleiche PID — sonst Verwechslungsgefahr).
 2. 1100 anschließen: aus Ladeschale nehmen, **Mini-USB-Seitenport (links)**,
    USB-A↔Mini-USB **Datenkabel**.
