@@ -35,7 +35,17 @@ Noch KEIN Device-Dump — die 1100 war leer/lädt. Verifikation mit Dump offen (
 1. **Touchscreen-Layout:** 900er-Config hat ControlGroups mit physischen Buttons;
    1100er braucht pro-Activity-Screen-Definitionen (Custom-Buttons, Icon-Zuordnung).
 2. **Zusätzliche ZIP-Entries?** Bilder für Hintergründe/Screensavers/Custom-Buttons?
-3. **RF-Extender-Setting** (falls genutzt) — 900er-ZIP hat `platformconfig/XmlUserRfSetting.xml`.
+3. **RF/Blaster-System — zwei unterschiedliche Ökosystem (Logitech-Support):**
+   - **900 = "Harmony Blaster"** (+ Mini Blasters, bis 5 Blaster; RF durch
+     Schranktür → Blaster wandelt RF→IR). Im 900er-Dump vorhanden:
+     `platformconfig/XmlUserRfSetting.xml` — hier: 1 Blaster registriert
+     (GUID `00:04:20:e0:00:00:06:0d`, FW 3.3, ControllerStatus 1 aktiv;
+     Controller2UserDeviceMap leer → Geräte-Zuordnung woanders/Default).
+   - **1100 = "RF Wireless Extender"** (älteres, anderes System; laut Logitech
+     NICHT kompatibel: 900↔Blaster nur 900, Extender nur 890/895/890Pro/1000/1100).
+   - → Bei morgen: 1100er-Dump nach XmlUserRfSetting.xml + Struktur-Vergleich.
+   - **Tool-Note:** `harmony_add_device.py` lässt platformconfig byte-identisch
+     → Blaster-/RF-Einstellungen bleiben bei Geräte-Injektion unangetastet.
 4. **Zifferntasten:** Commands (Device-Codes) existieren unabhängig vom Button —
    die 1100 hat sie nur als Touch-Command, nicht als Hardware-Taste.
 5. **Container (.EZHex):** gleicher PID/Transport/Arch-Struct → vermutlich gleiches
