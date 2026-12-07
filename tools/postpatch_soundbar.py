@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Post-Patch: Nutzer-Zustandsdateien zurück in die gebaute Config.
+"""Post-patch: restore user-state files into the built config.
 
-Der Afterglow-Builder schreibt platformconfig/ aus dem Scaffold: help.db
-(Tasten-Nutzungszähler), XmlUserRfSetting.xml (ConfigurationUpdateDate),
-system_statetracker.dat (letzte Aktivität) und system_favstart.dat gehen
-verloren. Diese Dateien sind Nutzer-Zustand, kein Geräte-Inhalt - sie werden
-1:1 aus der Original-Config zurückgesetzt. Alles andere (UserConfiguration.xml,
-ActionLists.xml, SsIr.bin, IrProto.bin, .ezhex_*) bleibt wie gebaut.
+The Afterglow builder writes platformconfig/ from the scaffold: help.db
+(button usage counters), XmlUserRfSetting.xml (ConfigurationUpdateDate),
+system_statetracker.dat (last activity) and system_favstart.dat are
+lost. These files are user state, not device content - they are
+restored 1:1 from the original config. Everything else (UserConfiguration.xml,
+ActionLists.xml, SsIr.bin, IrProto.bin, .ezhex_*) stays as built.
 
-Danach: Repack mit Afterglow's eigenem Packer (do_rehash) + Verifikation.
+Then: repack with Afterglow's own packer (do_rehash) + verification.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from afterglow import ezhex  # noqa: E402
 WORK = HERE / "work" / "build_soundbar"
 BUILT = HERE / "work" / "denon_soundbar.ezhex"
 FINAL = HERE / "work" / "denon_soundbar_final.ezhex"
-ORIG_TREE = WORK / "tree"          # Original dump_1.ezhex extrahiert
+ORIG_TREE = WORK / "tree"          # original dump_1.ezhex extracted
 FINAL_TREE = WORK / "final_tree"
 
 RESTORE = [
@@ -54,15 +54,15 @@ def main() -> int:
         src = ORIG_TREE / rel
         dst = FINAL_TREE / rel
         if not src.exists():
-            print(f"FEHLER: Original fehlt: {rel}")
+            print(f"ERROR: original missing: {rel}")
             return 1
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
-        print(f"wiederhergestellt: {rel} ({dst.stat().st_size} Bytes)")
+        print(f"restored: {rel} ({dst.stat().st_size} bytes)")
 
     with contextlib.redirect_stdout(io.StringIO()):
         ezhex.pack_standalone(str(FINAL_TREE), str(FINAL), do_rehash=True)
-    print(f"\nFinal: {FINAL} ({FINAL.stat().st_size} Bytes)")
+    print(f"\nFinal: {FINAL} ({FINAL.stat().st_size} bytes)")
     return 0
 
 

@@ -1,202 +1,202 @@
 # Harmony 900 Reverse-Engineering: PROGRESS.md
 
-Projekt: Logitech Harmony 900 auslesen, Format entschlüsseln, eigenes Offline-Tooling.
-Start: 2026-12-07 ~10:00 · Agent: autonom · Sicherheitsregeln: keine Schreibbefehle auf die Hardware, 2x byte-identische Dumps + sha256 + chmod 444, alles offline gegen Kopien getestet.
+Project: Logitech Harmony 900 read out, format decrypted, own offline tooling.
+Start: 2026-12-07 ~10:00 · Agent: autonomous · safety rules: no write commands to the hardware, 2x byte-identical dumps + sha256 + chmod 444, everything tested offline against copies.
 
-## Phase 1: System-Setup & Hardware-Erkennung, abgeschlossen
+## Phase 1: System setup & hardware detection, complete
 
-- `lsusb`: `046d:c11f "Logitech Harmony 900/1100 Remote"` auf Bus 001 Device 004 ✓
-- USB-Strings des Geräts: Manufacturer "Belcarra", Product "Belcarra Generic MDLM-BLAN"
-- Packages installiert: concordance 1.5-3.1build3 (war schon da), libconcord-dev, binwalk, gdb (+ Build-Depends später)
-- Repo geklont: `~/harmony-re/src/concordance` (jaymzh/concordance, master)
-  - Enthält `specs/protocol_z.txt` (komplettes Protokoll-Spec!) und `libconcord/remote_z.cpp`
+- `lsusb`: `046d:c11f "Logitech Harmony 900/1100 Remote"` on Bus 001 Device 004 ✓
+- USB strings of the device: Manufacturer "Belcarra", Product "Belcarra Generic MDLM-BLAN"
+- Packages installed: concordance 1.5-3.1build3 (was already there), libconcord-dev, binwalk, gdb (+ build-depends later)
+- Repo cloned: `~/harmony-re/src/concordance` (jaymzh/concordance, master)
+  - Contains `specs/protocol_z.txt` (complete protocol spec!) and `libconcord/remote_z.cpp`
 
-## Wichtige Erkenntnis: H900 ist ein usbnet-Gerät (IP-over-USB)
+## Key insight: H900 is a usbnet device (IP-over-USB)
 
-Die Harmony 900/1100 spricht kein HID, sondern CDC-Netzwerk über USB:
-- Kernel-Treiber "zaurus" ("pseudo-MDLM (BLAN) device") erzeugt das netdev → `enp102s0u4`
-- Host-seitig: `169.254.1.1/16`, Remote: `169.254.1.2`
-- TCP-Port 3074 = Concordance-Protokoll, TCP-Port 80 = Webserver (`/xmluserrfsetting`)
-- Paketformat (aus specs/protocol_z.txt): `MSN=0x20 (CLIENT) | Command | MsgType (0x80=Cmd, 0x01=Resp) | ParamCount | Params`
-- Dump-Mechanismus: `READ_REGION (0x47)` → Größe, `READ_REGION_DATA (0x48)` in 1-KB-Chunks, `READ_REGION_DONE (0x49)`
+The Harmony 900/1100 does not speak HID, but CDC networking over USB:
+- Kernel driver "zaurus" ("pseudo-MDLM (BLAN) device") creates the netdev → `enp102s0u4`
+- Host side: `169.254.1.1/16`, remote: `169.254.1.2`
+- TCP port 3074 = concordance protocol, TCP port 80 = web server (`/xmluserrfsetting`)
+- Packet format (from specs/protocol_z.txt): `MSN=0x20 (CLIENT) | Command | MsgType (0x80=Cmd, 0x01=Resp) | ParamCount | Params`
+- Dump mechanism: `READ_REGION (0x47)` → size, `READ_REGION_DATA (0x48)` in 1-KB chunks, `READ_REGION_DONE (0x49)`
 
-### Manuelle Netzwerk-Einrichtung (das udev-Skript des Pakets ist kaputt: `ifconfig` fehlt, `at` evtl. nicht aktiv):
+### Manual network setup (the package's udev script is broken: `ifconfig` missing, `at` possibly not active):
 ```bash
-nmcli dev disconnect enp102s0u4          # NM sonst am IP-Kampf (er "connecting" mit DHCP)
+nmcli dev disconnect enp102s0u4          # otherwise NM fights for the IP (it "connects" with DHCP)
 sudo ip addr add 169.254.1.1/16 dev enp102s0u4
 sudo dnsmasq --port=0 --interface=enp102s0u4 --bind-interfaces --leasefile-ro \
   --dhcp-range=169.254.1.2,169.254.1.2 --pid-file=/tmp/dnsmasq_concordance.pid \
   --log-dhcp --log-facility=~/harmony-re/logs/dnsmasq.log
 ```
-Danach: ping 169.254.1.2 OK, Port 3074 + 80 offen. (Der dnsmasq-Lauf ist für den Ist-Zustand vermutlich nicht mal nötig, der Remote antwortete ohne DHCP-Traffic; aber sicherheitshalber laufen lassen.)
+Afterwards: ping 169.254.1.2 OK, port 3074 + 80 open. (The dnsmasq run is for the current state probably not even necessary, the remote answered without DHCP traffic; but left running to be safe.)
 
-## Phase 2: Backup, abgeschlossen ✓
+## Phase 2: Backup, complete ✓
 
-- `backups/dump_1.ezhex` + `dump_2.ezhex`: je 68.094 Bytes, SHA256 identisch
+- `backups/dump_1.ezhex` + `dump_2.ezhex`: 68 094 bytes each, SHA256 identical
   (`a4dd9d051270a6ba111dff856a0fe82935bc05043861357a1ed86a6973ac7e68`), `chmod 444` ✓
-- EZHex-Format verstanden (`write_config_to_file`, libconcord.cpp:1151 + `config_header`-Template
-  in xml_headers.h:24): XML-Header (3.156 B: PROTOCOL/SKIN/FLASH/BOARD/SOFTWARETYPE,
-  INTENDEDVERSION, POSTOPTIONS, BINARYDATASIZE, CHECKSUM) + rohes Config-Blob (64.938 B).
-- Checksumme unabhängig verifiziert: XOR über alle Config-Bytes, Seed `0x69` = 224 =
-  XML-`<CHECKSUM>224</CHECKSUM>` ✓, BINARYDATASIZE ✓ → Extraktion nach `work/config_copy.bin` korrekt.
-- Config-Blob ist ein ZIP-Archiv (Magic `PK\x03\x04`, 45 Entries): `userconfig/ActionLists.xml`,
-  `platformconfig/*.dat` u. a., der eigentliche XML-Binär-Hybrid der H900.
-- Firmware-Dump: nicht unterstützt für Arch 15 ("Sorry, that mode is not yet supported on your
-  remote by libconcord") → kein Firmware-Backup möglich/nötig ("falls unterstützt" greift nicht).
-- Arch-Tabelle (remote_info.h:500): Arch 15 (H900): `config_base = REGION_USER_CONFIG` (=4),
-  flash_base/firmware_base = 0 → regionenbasiert via TCP (COMMAND_READ_REGION/_DATA/_DONE).
-- Flash-Chip lt. FlashList: `01:49 AMD Am29LV160BB`, 2 MiB, passt zur Identitätsabfrage.
+- EZHex format understood (`write_config_to_file`, libconcord.cpp:1151 + `config_header` template
+  in xml_headers.h:24): XML header (3 156 B: PROTOCOL/SKIN/FLASH/BOARD/SOFTWARETYPE,
+  INTENDEDVERSION, POSTOPTIONS, BINARYDATASIZE, CHECKSUM) + raw config blob (64 938 B).
+- Checksum independently verified: XOR over all config bytes, seed `0x69` = 224 =
+  XML `<CHECKSUM>224</CHECKSUM>` ✓, BINARYDATASIZE ✓ → extraction to `work/config_copy.bin` correct.
+- Config blob is a ZIP archive (Magic `PK\x03\x04`, 45 entries): `userconfig/ActionLists.xml`,
+  `platformconfig/*.dat` etc., the actual XML-binary hybrid of the H900.
+- Firmware dump: not supported for Arch 15 ("Sorry, that mode is not yet supported on your
+  remote by libconcord") → no firmware backup possible/needed ("if supported" does not apply).
+- Arch table (remote_info.h:500): Arch 15 (H900): `config_base = REGION_USER_CONFIG` (=4),
+  flash_base/firmware_base = 0 → region-based via TCP (COMMAND_READ_REGION/_DATA/_DONE).
+- Flash chip per FlashList: `01:49 AMD Am29LV160BB`, 2 MiB, matches the identity query.
 
-Master-Build erfolgreich: libconcord aus `src/concordance/libconcord` gebaut (`~/harmony-re/build`),
-concordance.c manuell mit gcc kompiliert (Autotools-Lauf vom Lifecycle-Guard blockiert → direkter
-`gcc -l:libconcord.so.6`-Aufruf). Neues Binary: `~/harmony-re/build/bin/concordance`
+Master build successful: libconcord built from `src/concordance/libconcord` (`~/harmony-re/build`),
+concordance.c compiled manually with gcc (autotools run blocked by lifecycle guard → direct
+`gcc -l:libconcord.so.6` call). New binary: `~/harmony-re/build/bin/concordance`
 (LD_LIBRARY_PATH=$HOME/harmony-re/build/lib).
 
-Identität (neues Binary, `-i -v`) → docs/device_info.txt:
+Identity (new binary, `-i -v`) → docs/device_info.txt:
 - Model: Logitech Harmony 900, Architecture/Protocol: 15
 - Firmware 7.5, Type 0, Hardware 0.0.15, Skin 61
-- External Flash: 2 MiB AMD Am29LV160BB
+- External flash: 2 MiB AMD Am29LV160BB
 - VID 046D / PID C11F
-- Config Flash Used: 64 KiB (Display-Bug "6493899%", Prozentberechnung fehlerhaft, relevant: 64 of 1 KiB-Einheiten?)
+- Config flash used: 64 KiB (display bug "6493899%", percentage calculation faulty, relevant: 64 of 1 KiB units?)
 
-Dump-Lauf gestartet: dump_1.ezhex, dump_2.ezhex, dump_1.bin, dump_2.bin → backups/ + sha256sum.
+Dump run started: dump_1.ezhex, dump_2.ezhex, dump_1.bin, dump_2.bin → backups/ + sha256sum.
 
-## Rohprotokoll-Sonde (eigenes Python, read-only), erfolgreich
+## Raw protocol probe (own Python, read-only), successful
 
-`GET_SYSTEM_INFO` (Packet `20 61 80 00`) an 169.254.1.2:3074 → Antwort 27 Bytes:
+`GET_SYSTEM_INFO` (packet `20 61 80 00`) to 169.254.1.2:3074 → response 27 bytes:
 ```
 20 61 01 08 | 02 04 6d | 02 c1 1f | 02 00 0f | 02 00 07 | 02 00 05 | 01 00 | 02 00 3d | 02 00 0f
 ```
-Dekodierung (Param = Längenbyte + Big-Endian-Daten):
+Decoding (param = length byte + big-endian data):
 - VID 0x046d, PID 0xc11f
-- Produkttyp 15 = Harmony 900/1000/1100-Familie (deckt sich mit SupportedModels.md)
-- Firmware 7.5 (major 7, minor 5), Typ 0, Skin 61, Board-Revision 15
+- Product type 15 = Harmony 900/1000/1100 family (matches SupportedModels.md)
+- Firmware 7.5 (major 7, minor 5), Type 0, Skin 61, Board revision 15
 
-→ Das Protokoll lebt und ist verstanden genug, um eigenständig zu dumpen (Fallback zu Concordance).
+→ The protocol is alive and understood well enough to dump independently (fallback to concordance).
 
-## Region-Dumps via eigenem Python-Dumper, laufend/erledigt
+## Region dumps via own Python dumper, running/done
 
-Eigener read-only Protokoll-Dumper (`tools/usbnet_probe.py`, danach `tools/dump_remaining.py`)
-lädt Regionen direkt via TCP 3074, unabhängig von concordance (dessen `-f` Firmware-Dump
-für Arch 15 nicht unterstützt).
+Own read-only protocol dumper (`tools/usbnet_probe.py`, then `tools/dump_remaining.py`)
+loads regions directly via TCP 3074, independent of concordance (whose `-f` firmware dump
+is not supported for Arch 15).
 
-Erledigt (verifiziert):
-- `region_00.bin` (16.384 B): ARM-Bootcode (`e3a000..`/`ee070f..` = ARM-Instruktionen) → BOOTLOADER ✓
-- `region_01.bin` (3.359.840 B): ETHANOL-Header, Strings `ethanolver`, `Error in Accessing NAND`,
-  `ECC Error Unrecoverable`, `IPL: 0x%X, Safe: 0x%X, Normal: 0x%X` → IPL/SAFEMODE-Region,
-  Entropie 7.78 Bit/B (komprimiert/verschlüsselt) ✓
-- `region_02.bin` (679.936 B aus Run C; Header-Region-ID-Byte 0x16=`02`) → APPLICATION ✓
-  - Achtung Größen-Inkonstanz: Gerät meldete Region-02-Größe 3x unterschiedlich
-    (3.359.840 / 679.936 / 688.128), Re-Verify läuft im Hintergrund-Job.
+Done (verified):
+- `region_00.bin` (16 384 B): ARM bootcode (`e3a000..`/`ee070f..` = ARM instructions) → BOOTLOADER ✓
+- `region_01.bin` (3 359 840 B): ETHANOL header, strings `ethanolver`, `Error in Accessing NAND`,
+  `ECC Error Unrecoverable`, `IPL: 0x%X, Safe: 0x%X, Normal: 0x%X` → IPL/SAFEMODE region,
+  entropy 7.78 bit/B (compressed/encrypted) ✓
+- `region_02.bin` (679 936 B from Run C; header region-ID byte 0x16=`02`) → APPLICATION ✓
+  - Note size inconsistency: device reported region-02 size 3x differently
+    (3 359 840 / 679 936 / 688 128), re-verify running in background job.
 
-ETHANOL-Header (region_01/02, identisch bis auf Region-ID):
-`0x00: 3276 bafe` (Magic) · `0x08: "ETHANOL\0\0\0\0\0"` · `0x14: 0000 0240` ·
-`0x16: <Region-ID>` · `0x18: 0000 0507` (vll. FW-Version 5.7?) · Rest Nullen bis `0x3c`.
+ETHANOL header (region_01/02, identical except region ID):
+`0x00: 3276 bafe` (magic) · `0x08: "ETHANOL\0\0\0\0\0"` · `0x14: 0000 0240` ·
+`0x16: <region-ID>` · `0x18: 0000 0507` (maybe FW version 5.7?) · rest zeros up to `0x3c`.
 
-Protokoll-Funde (wichtig für Tooling):
-- Antwort-Byte 2 = STATUS (nicht Type): `STATUS_OK=0x01`, `STATUS_BAD_REGION=0x0B` (protocol_z.h:120-145).
-- `20470b00` = READ_REGION abgelehnt (BAD_REGION). Trat auf nach heavy reads (~4.7 MB),
-  erholte sich nach Minuten, device-seitiger Lock/Sleep-Verdacht, kein Schreibzugriff ausgelöst.
-- Desync-Bug im eigenen Probe gefunden + behoben: alle Requests hatten msn=0x20 →
-  stale/unsolicited Frames (`0f0004010400000016` = msn 0x0f, cmd 0x00, status 0x04 UNKNOWN_HANDLE)
-  wurden falsch zugeordnet. Fix: msn pro Paket inkrementieren (wie libconcord),
-  Responses per (msn, cmd) zuordnen, Fremdframes drainen (`raw_request`).
-- Webserver 169.254.1.2:80 lebt: `GET /xmluserrfsetting` → `<RemoteInfo>` mit
-  Z-Wave-Controller `00:04:20:e0:00:00:06:0d` (Firmware 3.3), ConfigurationUpdateDate 2021-12-19.
-  → Main-App lief durch; Region-Lock war app-intern, kein USB-Reenum.
-- Region-Tabelle des Geräts: `[1,2,3,4,12,14,16]` (Region 0 war nie gelistet, aber in Run B
-  lesbar, 16 KB ARM-Bootcode). Regionen 0c/0e (v7.5) + 10 (v2.5) zusätzlich, Dump läuft.
+Protocol findings (important for tooling):
+- Response byte 2 = STATUS (not Type): `STATUS_OK=0x01`, `STATUS_BAD_REGION=0x0B` (protocol_z.h:120-145).
+- `20470b00` = READ_REGION rejected (BAD_REGION). Occurred after heavy reads (~4.7 MB),
+  recovered after minutes, device-side lock/sleep suspected, no write access triggered.
+- Desync bug in own probe found + fixed: all requests had msn=0x20 →
+  stale/unsolicited frames (`0f0004010400000016` = msn 0x0f, cmd 0x00, status 0x04 UNKNOWN_HANDLE)
+  were misattributed. Fix: increment msn per packet (like libconcord),
+  map responses per (msn, cmd), drain foreign frames (`raw_request`).
+- Web server 169.254.1.2:80 alive: `GET /xmluserrfsetting` → `<RemoteInfo>` with
+  Z-Wave controller `00:04:20:e0:00:00:06:0d` (firmware 3.3), ConfigurationUpdateDate 2021-12-19.
+  → Main app was running; region lock was app-internal, no USB reenum.
+- Device region table: `[1,2,3,4,12,14,16]` (region 0 was never listed, but readable in Run B,
+  16 KB ARM bootcode). Regions 0c/0e (v7.5) + 10 (v2.5) additionally, dump running.
 
-Hintergrund-Job (proc_84d6803b986d): `tools/dump_remaining.py` dumped 02 (Re-Verify),
-03, 04, 0c, 0e, 10, saubere Sessions (size→data→DONE), partielle Daten werden verworfen,
-Log: `work/regions/dump_remaining.log`, Manifest inkrementell.
+Background job (proc_84d6803b986d): `tools/dump_remaining.py` dumped 02 (re-verify),
+03, 04, 0c, 0e, 10, clean sessions (size→data→DONE), partial data discarded,
+log: `work/regions/dump_remaining.log`, manifest incremental.
 
-## 2026-12-07 11:45, EZHex-Container entschlüsselt + Tooling komplett (Phase 3/4 abgeschlossen)
+## 2026-12-07 11:45, EZHex container decrypted + tooling complete (phase 3/4 complete)
 
-- EZHex voll verstanden: `.EZHex` = XML-Header (3156 B, CRLF) + rohes ZIP.
-  Header-Template 1:1 aus libconcord `xml_headers.h` (`config_header`) extrahiert,
-  escape-aware C-Literal-Parser (6 String-Literale, Line-Splicing, `\r\n`/`\"`-Escapes).
-  Verifikation: Template + dump_1.bin → byte-identisch zu dump_1.ezhex.
-- CHECKSUM-Algorithmus identifiziert: XOR über nur die ZIP-Bytes, Seed 0x69
-  (nicht der Header, alle Header-Varianten empirisch ausgeschlossen) →
-  dump_1.ezhex: 224 ✓. `<BINARYDATASIZE>` = ZIP-Länge (64938) ✓.
-  Negativtest: 1 Byte ZIP korrupt → `read_ezhex()` erkennt es ✓.
-- harmony_tool.py erweitert (alle Tests grün):
-  - `HarmonyConfig` liest `.ezhex` direkt (Auto-Extraktion + Validierung)
-  - neu: `to-ezhex`, ZIP/.bin → .EZHex (RI-Werte aus `--ri-from` oder Defaults
-    15/61/0x01:0x49/0.0/0); Round-Trip dump_1.bin → byte-identisch zu dump_1.ezhex ✓
-  - `inject-device --ezhex [--ri-from …]`, schreibt gerätetaugliches .EZHex direkt dazu;
-    End-to-End-Test: Injektion → validate PASS (45 Entries, 128 Codes, Hash-Kette
-    intakt) → .EZHex-Output read-back OK, injiziertes Gerät mit 3 Buttons sichtbar ✓
-  - Samsung32-Round-Trip: addr 0x0007/cmd 0x02 ↔ Payload E0E040BF ✓
-- Region-Watcher gestoppt (mein Hintergrund-Job): Gerät antwortet seit ~11:24
-  nicht mehr auf Regions-Kommandos (0x47/0x6f-Timeouts, Reconnect-Loop ohne
-  Erfolg). Regionen 00/01/02 sind gedumpt + gesichert (444). Nachlauf bei wachem
-  Gerät: `python3 tools/region_watcher.py` (read-only).
-- Backups unverändert/identisch: dump_1.bin sha256 538a00e0…,
-  dump_1.ezhex sha256 a4dd9d05… (= dump_2.ezhex), alle chmod 444.
-- FORMAT_SPEC.md: §4.1 (EZHex-Container), §6.4 (XOR-0x69-Checksumme), §9.4
-  (Regionen-Status), §10 (to-ezhex) ergänzt.
+- EZHex fully understood: `.EZHex` = XML header (3156 B, CRLF) + raw ZIP.
+  Header template 1:1 extracted from libconcord `xml_headers.h` (`config_header`),
+  escape-aware C-literal parser (6 string literals, line-splicing, `\r\n`/`\"` escapes).
+  Verification: template + dump_1.bin → byte-identical to dump_1.ezhex.
+- CHECKSUM algorithm identified: XOR over only the ZIP bytes, seed 0x69
+  (not the header, all header variants empirically ruled out) →
+  dump_1.ezhex: 224 ✓. `<BINARYDATASIZE>` = ZIP length (64938) ✓.
+  Negative test: 1 ZIP byte corrupted → `read_ezhex()` detects it ✓.
+- harmony_tool.py extended (all tests green):
+  - `HarmonyConfig` reads `.ezhex` directly (auto-extraction + validation)
+  - new: `to-ezhex`, ZIP/.bin → .EZHex (RI values from `--ri-from` or defaults
+    15/61/0x01:0x49/0.0/0); round-trip dump_1.bin → byte-identical to dump_1.ezhex ✓
+  - `inject-device --ezhex [--ri-from …]`, writes device-ready .EZHex directly alongside;
+    end-to-end test: injection → validate PASS (45 entries, 128 codes, hash chain
+    intact) → .EZHex output read-back OK, injected device with 3 buttons visible ✓
+  - Samsung32 round-trip: addr 0x0007/cmd 0x02 ↔ payload E0E040BF ✓
+- Region watcher stopped (my background job): device has not responded since ~11:24
+  to region commands anymore (0x47/0x6f timeouts, reconnect loop without
+  success). Regions 00/01/02 are dumped + secured (444). Follow-up with awake
+  device: `python3 tools/region_watcher.py` (read-only).
+- Backups unchanged/identical: dump_1.bin sha256 538a00e0…,
+  dump_1.ezhex sha256 a4dd9d05… (= dump_2.ezhex), all chmod 444.
+- FORMAT_SPEC.md: §4.1 (EZHex container), §6.4 (XOR-0x69 checksum), §9.4
+  (region status), §10 (to-ezhex) added.
 
-## 2026-12-07 12:15, Phase 5 abgeschlossen: FINAL_REPORT.md + Doku finalisiert
+## 2026-12-07 12:15, Phase 5 complete: FINAL_REPORT.md + docs finalized
 
-- FINAL_REPORT.md vorhanden und aktuell (alle Phasen 1-5 dokumentiert, Flash-Anleitung in §6).
-- docs/OPEN-QUESTIONS.md neu erstellt: 10 offene Fragen/Limitierungen strukturiert
-  (Regionen 03+, Flash-Test, Checksummen-Algorithmus platformconfig, IR-Code-Semantik,
-  Button-Layout, Protokoll-1-On-Air, IrProto-Struktur, neues Protokoll, Geräte-Akzeptanz, GUI).
-- docs/BUTTON-LAYOUT.md neu erstellt: 61 Buttons aus UserConfiguration.xml extrahiert
-  (Label + ActionId + Position-Index).
-- work/checksum_summary.json finalisiert: ZIP-CRC32 (45 Entries), EZHex-XOR-0x69,
-  IrProto-CRC32-Kette, CRC-8/0x21, alles verifiziert; 2 platform-CRC-Dateien mit
-  unbekannter Logik dokumentiert.
-- work/config_header_template.xml + `_with_placeholders.xml`: Header-Template
-  mit `{{BINARYDATASIZE}}`/`{{CHECKSUM}}`-Platzhaltern für to-ezhex bereitgestellt.
+- FINAL_REPORT.md present and current (all phases 1-5 documented, flash instructions in §6).
+- docs/OPEN-QUESTIONS.md newly created: 10 open questions/limitations structured
+  (regions 03+, flash test, checksum algorithm platformconfig, IR-code semantics,
+  button layout, protocol-1 on-air, IrProto structure, new protocol, device acceptance, GUI).
+- docs/BUTTON-LAYOUT.md newly created: 61 buttons extracted from UserConfiguration.xml
+  (label + ActionId + position index).
+- work/checksum_summary.json finalized: ZIP-CRC32 (45 entries), EZHex-XOR-0x69,
+  IrProto-CRC32 chain, CRC-8/0x21, all verified; 2 platform-CRC files with
+  unknown logic documented.
+- work/config_header_template.xml + `_with_placeholders.xml`: header template
+  with `{{BINARYDATASIZE}}`/`{{CHECKSUM}}` placeholders provided for to-ezhex.
 
-## Nächste Schritte
+## Next steps
 
-1. ~~libconcord bauen~~ ✓ · ~~Config-Dumps~~ ✓ · ~~Region-Dumps 00-02~~ ✓ ·
-   ~~EZHex-Container~~ ✓ · ~~Phase-4-Tooling~~ ✓ · ~~Flipper-IRDB-Test~~ ✓
-2. Phase 5: FINAL_REPORT.md (dieser Meilenstein)
-3. Optional (User): restliche Regionen bei wachem Gerät nachdumpen (Watcher, read-only)
-4. Optional (User): modifizierte .EZHex flashen, Anleitung + Risiken in FINAL_REPORT.md §6
+1. ~~build libconcord~~ ✓ · ~~config dumps~~ ✓ · ~~region dumps 00-02~~ ✓ ·
+   ~~EZHex container~~ ✓ · ~~phase-4 tooling~~ ✓ · ~~Flipper-IRDB test~~ ✓
+2. Phase 5: FINAL_REPORT.md (this milestone)
+3. Optional (user): re-dump remaining regions with awake device (watcher, read-only)
+4. Optional (user): flash modified .EZHex, instructions + risks in FINAL_REPORT.md §6
 
-## Offene Punkte / Risiken
+## Open points / risks
 
-- NM könnte nach einiger Zeit wieder "connecting" werden → vor jedem Zugriff `nmcli dev disconnect enp102s0u4` prüfen
-- Identity-Fehler von 1.5 noch nicht vollständig verstanden (Crash-Fix erklärt Dump-Overflow, aber nicht den Identity-Fehler), master-Build oder Python-Client löst das ohnehin
-- Die hochgeladene ".bin" vom User war nur der Task-Text (Signal-Dokument-Anhang), kein Device-Dump → Dumps kommen frisch vom Gerät
+- NM could go back to "connecting" after some time → before each access check `nmcli dev disconnect enp102s0u4`
+- Identity errors from 1.5 not yet fully understood (crash fix explains dump overflow, but not the identity error), master build or Python client solves it anyway
+- The uploaded ".bin" from the user was only the task text (Signal document attachment), no device dump → dumps come fresh from the device
 
-## 2026-12-07 Nachmittag, Phase 6: Erster Hardware-Write (Denon DHT-S216)
+## 2026-12-07 afternoon, Phase 6: First hardware write (Denon DHT-S216)
 
-- Flash erfolgreich & verifiziert: `work/denon_test.zip.EZHex` (Original + Denon
-  DHT-S216 als drittes Gerät "Soundbar", 143 IR-Codes) per `concordance -C`
-  geschrieben. Write + Finalize liefen auf 100%; der "Rebooting remote"-Schritt
-  brach mit Fehler 11 ab ("Error connecting or finding the remote"), Verbindung
-  stirbt beim Reboot der FB, erwartet.
-- Verifikation per Readback: `work/verify_denon.EZHex` (68742 B) → validate
-  PASS (45 ZIP-Entries, Hash-Kette 0x1DEF313C konsistent, 143 IR-Codes),
-  Geräte: TV, HTPC, Soundbar (Denon DHT-S216).
-- Hinweis: Der vorherige Test-Flash ("Film gucken", ~12:49) wurde durch den
-  Denon-Write überschrieben. Das Denon-File war auf Basis des Original-Dumps
-  gebaut (keine film/popcorn-Matches im Readback). Rollback-Stände:
-  `work/backup_vor_flash.EZHex` (Zustand vor Denon-Flash, sha256 3521a05e…),
-  `backups/dump_1.ezhex` (Original, sha256 a4dd9d05…).
+- Flash successful & verified: `work/denon_test.zip.EZHex` (original + Denon
+  DHT-S216 as third device "soundbar", 143 IR codes) written via `concordance -C`.
+  Write + finalize ran to 100%; the "rebooting remote" step
+  aborted with error 11 ("Error connecting or finding the remote"), connection
+  dies during the FB reboot, expected.
+- Verification via readback: `work/verify_denon.EZHex` (68742 B) → validate
+  PASS (45 ZIP entries, hash chain 0x1DEF313C consistent, 143 IR codes),
+  devices: TV, HTPC, soundbar (Denon DHT-S216).
+- Note: The previous test flash ("Film gucken", ~12:49) was overwritten by the
+  Denon write. The Denon file was built on the basis of the original dump
+  (no film/popcorn matches in readback). Rollback states:
+  `work/backup_vor_flash.EZHex` (state before Denon flash, sha256 3521a05e…),
+  `backups/dump_1.ezhex` (original, sha256 a4dd9d05…).
 
-### Kommunikationsproblem am Flash-Nachmittag: Ursache & Rezept
+### Communication problem on flash afternoon: cause & recipe
 
-Ursache in zwei Teilen:
-1. Hostseitig war nach dem Replug die manuelle IP (169.254.1.1/16) weg und NM
-   stand auf "connecting (getting IP configuration)" (DHCP-Kampf).
-2. Entscheidend: Nach dem Config-Flash rebootet die FB und requestet DHCP
-   (anders als im Normalbetrieb, wo sie statisch 169.254.1.2 beantwortete). Die
-   alte dnsmasq-Instanz (seit 13:15) hatte nach den mehreren USB-Re-Enumerationen
-   ihre Interface-Bindung verloren und beantwortete die DHCP-Requests der FB
-   nicht (tcpdump: Requests alle ~4-16 s von 02:6e:55:ce:00:00, kein Offer).
-   → dnsmasq-Neustart, dann Lease + Ping OK nach ~25 s. Physisches
-   Ab-/Zustecken triggert den DHCP-Request der FB neu, ist aber ohne
-   dnsmasq-Fix allein nicht ausreichend.
+Cause in two parts:
+1. Host side, after the replug the manual IP (169.254.1.1/16) was gone and NM
+   was on "connecting (getting IP configuration)" (DHCP fight).
+2. Decisive: after the config flash the FB reboots and requests DHCP
+   (different from normal operation, where it answered statically 169.254.1.2). The
+   old dnsmasq instance (since 13:15) had lost its interface binding after the
+   several USB re-enumerations and did not answer the FB's DHCP requests
+   (tcpdump: requests all ~4-16 s from 02:6e:55:ce:00:00, no offer).
+   → dnsmasq restart, then lease + ping OK after ~25 s. Physical
+   plug/unplug re-triggers the FB's DHCP request, but without the
+   dnsmasq fix alone it is not sufficient.
 
-Rezept (als Script: `tools/fb_net_setup.sh`):
+Recipe (as script: `tools/fb_net_setup.sh`):
 ```bash
 nmcli dev set enp102s0u4 managed no
 sudo ip addr replace 169.254.1.1/16 dev enp102s0u4
@@ -204,180 +204,179 @@ sudo pkill -f "dnsmasq.*enp102s0u4"; sleep 1
 sudo dnsmasq --port=0 --interface=enp102s0u4 --bind-interfaces --leasefile-ro \
   --dhcp-range=169.254.1.2,169.254.1.2 --pid-file=/tmp/dnsmasq_concordance.pid \
   --log-dhcp --log-facility=$HOME/harmony-re/logs/dnsmasq.log
-# dann auf Ping 169.254.1.2 warten (~25 s)
+# then wait for ping 169.254.1.2 (~25 s)
 ```
 
-## Phase 7: Recovery nach Denon-Flash-Crash (2026-12-07, erfolgreich)
+## Phase 7: Recovery after Denon flash crash (2026-12-07, successful)
 
-Problem: Nach dem Denon-Flash (ungültige Protocol-2-IR-Codes, siehe Memory
-`4432352cd8bc9ad1`) degradierte die FB: UI hängt bei Aktivitätswechsel, kein IR
-raus. Alle Concordance-Kommandos (`-i`, `-c`, `-C`) crashten mit
-`*** buffer overflow detected ***: terminated` beim Identity-Pre-Check
-(`get_identity` → `CRemoteZ_Base::GetIdentity`, remote_z.cpp:1006, FORTIFY-Abort
-beim Parsen der Device-Antwort im degradierten Zustand).
+Problem: after the Denon flash (invalid protocol-2 IR codes, see memory
+`4432352cd8bc9ad1`) the FB degraded: UI hangs on activity change, no IR
+output. All concordance commands (`-i`, `-c`, `-C`) crashed with
+`*** buffer overflow detected ***: terminated` at the identity pre-check
+(`get_identity` → `CRemoteZ_Base::GetIdentity`, remote_z.cpp:1006, FORTIFY abort
+when parsing the device response in the degraded state).
 
-Erkenntnis (Code-Analyse): Der Identity-Check in concordance.c (Zeile ~1065,
-läuft vor JEDEM Modus) ist nur ein Sanity-Pre-Check. Der eigentliche Schreibpfad
+Insight (code analysis): the identity check in concordance.c (line ~1065,
+runs before EVERY mode) is only a sanity pre-check. The actual write path
 `_write_config_to_remote` → `CRemoteZ_USBNET::UpdateConfig` (remote_z.cpp:386)
-braucht für Z/USBNET-Remotes keine Identity-Daten (`ri`), nur die geparste
-Config-Datei (`of`) + das USBNET-Remote-Objekt. Der Crash blockierte also den
-einzigen Recovery-Pfad, ohne ihn technisch zu benötigen.
+needs no identity data (`ri`) for Z/USBNET remotes, only the parsed
+config file (`of`) + the USBNET remote object. The crash thus blocked the
+only recovery path, without technically needing it.
 
-Fix (CLI-Patch): concordance.c gepatcht, `get_identity` wird für
-`MODE_WRITE_CONFIG` übersprungen (kommentiert im Code). Rebuild:
+Fix (CLI patch): concordance.c patched, `get_identity` is skipped for
+`MODE_WRITE_CONFIG` (commented in code). Rebuild:
 ```bash
 cd ~/harmony-re
 gcc -o build/bin/concordance src/concordance/concordance/concordance.c \
   -I build/include -L build/lib -l:libconcord.so.6
-# Laufzeit: LD_LIBRARY_PATH=$HOME/harmony-re/build/lib
+# runtime: LD_LIBRARY_PATH=$HOME/harmony-re/build/lib
 ```
-Altes Binary: `build/bin/concordance.pre-identity-patch`.
+Old binary: `build/bin/concordance.pre-identity-patch`.
 
-Recovery-Flash: `LD_LIBRARY_PATH=... build/bin/concordance -C backups/dump_1.ezhex`
+Recovery flash: `LD_LIBRARY_PATH=... build/bin/concordance -C backups/dump_1.ezhex`
 → Contacting website ✓, Initializing update ✓, Writing config 100% (63 KiB) ✓,
-Finalizing 100% ✓, Reboot-Phase → Error 11 (erwartet: Verbindung stirbt beim
-Reboot, wie bei jedem Flash).
+Finalizing 100% ✓, Reboot phase → Error 11 (expected: connection dies during
+reboot, as with every flash).
 
-Nach dem Reboot: USB re-enumeriert (Device 016), Host-IP auf enp102s0u4 weg
-(Interface bei Re-Enumeration recreiert) → `tools/fb_net_setup.sh` → FB nach ~5 s
-erreichbar.
+After the reboot: USB re-enumerates (Device 016), host IP on enp102s0u4 gone
+(interface recreated on re-enumeration) → `tools/fb_net_setup.sh` → FB reachable after ~5 s.
 
-Verifikation (alles grün):
-- `-i` funktioniert wieder: Harmony 900, FW 7.5, HW 0.0.15, Config 64 KiB.
-- Readback `-c work/verify_original.EZHex` (68094 B = 3156 Header + 64938 Blob).
-- `validate`: PASS, 45 ZIP-Entries, IrProto-Hash 0x1DEF313C konsistent,
-  125 IR-Codes (Denon-Injection +18 ist weg), XML wellformed.
-- Diff vs. `backups/dump_1.ezhex`: alle 45 ZIP-Entries byte-identisch
-  (Namen/CRC32/Timestamps/Inhalte: 0 Unterschiede). Roh-Blob differiert nur durch
-  Device-Re-Serialisierung (ZIP-Local-Header/Deflate-Details) → Header-Zeile
-  `<CHECKSUM>` 224→118 (XOR über Rohbytes). Inhaltlich = Original.
-- Geräte: nur TV (Samsung PS63C7790YS) + HTPC (AAA Generic SERVEFTP).
-  Aktivitäten alle 4 original: Aus, Film schauen, Fernsehen, Chromecast.
+Verification (all green):
+- `-i` works again: Harmony 900, FW 7.5, HW 0.0.15, Config 64 KiB.
+- Readback `-c work/verify_original.EZHex` (68094 B = 3156 header + 64938 blob).
+- `validate`: PASS, 45 ZIP entries, IrProto hash 0x1DEF313C consistent,
+  125 IR codes (Denon injection +18 is gone), XML wellformed.
+- Diff vs. `backups/dump_1.ezhex`: all 45 ZIP entries byte-identical
+  (names/CRC32/timestamps/contents: 0 differences). Raw blob differs only by
+  device re-serialization (ZIP local header/deflate details) → header line
+  `<CHECKSUM>` 224→118 (XOR over raw bytes). Content = original.
+- Devices: only TV (Samsung PS63C7790YS) + HTPC (AAA Generic SERVEFTP).
+  Activities all 4 original: Aus, Film schauen, Fernsehen, Chromecast.
 
-Lesson: Bei degradiertem Gerät nach kaputtem Config-Flash: gepatchtes Binary
-(Identity-Pre-Check für Writes übersprungen) → Original-Config zurückflashen →
-Device bootet healthy → Identity funktioniert wieder. Der GetIdentity-Overflow
-selbst (remote_z.cpp) ist nicht gefixt, aber nur bei degradertem Zustand relevant;
-CLI-Patch ist das Safety-Net.
+Lesson: on a degraded device after a broken config flash: patched binary
+(identity pre-check skipped for writes) → flash original config back →
+device boots healthy → identity works again. The GetIdentity overflow
+itself (remote_z.cpp) is not fixed, but only relevant in the degraded state;
+the CLI patch is the safety net.
 
-## Phase 8: Denon DHT-S216 Soundbar (2026-12-07, Config fertig, Flash offen)
+## Phase 8: Denon DHT-S216 soundbar (2026-12-07, config done, flash open)
 
-Ziel: Soundbar als Gerät in die Harmony-900-Config, damit sie per FB bedienbar ist.
+Goal: soundbar as a device in the Harmony 900 config, so it is controllable via the FB.
 
-Quelle: Logitech-Archiv (`harmonic-afterglow/harmony-ir-archive`), Codeset
-`1404741dc0e62ef5` (Device 495704 = DHT-S216): 18 Befehle "Panasonic 48 Bit"
-(= Kaseikyo), je Pronto-Hex. MSB-first-Rekonstruktion gegen alle 18 KeyCode verifiziert.
+Source: Logitech archive (`harmonic-afterglow/harmony-ir-archive`), codeset
+`1404741dc0e62ef5` (device 495704 = DHT-S216): 18 commands "Panasonic 48 Bit"
+(= Kaseikyo), each Pronto hex. MSB-first reconstruction verified against all 18 keycodes.
 
-Schlüssel-Erkenntnis: Kein Protokoll-Block nötig. Harmony PK kann rohe
-Wellenformen (SsIr): `<Protocol>-1</Protocol>` + `<Code>0xFFFFxx00</Code>`
-(xx = Index in SsIr.bin). Pronto-Paare → µs 1:1 (Einheit = Trägerperiode
-0.2412µs × 109 = 26.2908µs): Leader 132/66, 48×(16, 16|49), Trailer 16/2799.
-Afterglow-Build bestätigt: "A device made entirely from generated/raw waveforms
-needs no IrProto block" → IrProto unangetastet.
+Key insight: no protocol block needed. Harmony PK can do raw
+waveforms (SsIr): `<Protocol>-1</Protocol>` + `<Code>0xFFFFxx00</Code>`
+(xx = index into SsIr.bin). Pronto pairs → µs 1:1 (unit = carrier period
+0.2412µs × 109 = 26.2908µs): leader 132/66, 48×(16, 16|49), trailer 16/2799.
+Afterglow build confirms: "A device made entirely from generated/raw waveforms
+needs no IrProto block" → IrProto untouched.
 
-Zwei Ansätze, chirurgisch gewonnen:
-1. Kompletter Afterglow-Rebuild (`build_soundbar.py` → `postpatch_soundbar.py`):
-   funktioniert, aber der Builder re-synthetisiert die NEC/Samsung-Codes von
-   TV/HTPC (Präambel 500→1000, byte4 03→01, Protokoll-Indizes getauscht) und
-   setzt Nutzer-Zustand zurück (help.db Nutzungszähler, RfSetting-Datum,
-   statetracker, favstart). Für ein laufendes Gerät unnötiges Risiko → verworfen.
-2. Chirurgischer Merge (`merge_soundbar.py` → ARTEFAKT): Original-Config +
-   nur die neuen Bausteine aus dem Builder-Output:
-   - `<Device><Id>495704</Id><Type>Amplifier</Type>`-Block (5441 B, self-contained
-     mit Buttons + 18 Commands), eingefügt nach letztem `</Device>`
-   - 18 `<ActionList name="495704_*_Hold">`-Blöcke
-   - SsIr.bin (3824 B, 18 Entries, Afterglow-round-trip 18/18)
-   - Restlich byte-identisch zum Original.
+Two approaches, won surgically:
+1. Complete Afterglow rebuild (`build_soundbar.py` → `postpatch_soundbar.py`):
+   works, but the builder re-synthesizes the NEC/Samsung codes of
+   TV/HTPC (preamble 500→1000, byte4 03→01, protocol indices swapped) and
+   resets user state (help.db usage counter, RfSetting date,
+   statetracker, favstart). For a running device unnecessary risk → discarded.
+2. Surgical merge (`merge_soundbar.py` → ARTIFACT): original config +
+   only the new building blocks from the builder output:
+   - `<Device><Id>495704</Id><Type>Amplifier</Type>` block (5441 B, self-contained
+     with buttons + 18 commands), inserted after last `</Device>`
+   - 18 `<ActionList name="495704_*_Hold">` blocks
+   - SsIr.bin (3824 B, 18 entries, Afterglow round-trip 18/18)
+   - Rest byte-identical to original.
 
-Format-Learning: `<Hash>` in beiden XMLs = CRC32 des IrProto-Payloads
-(0x1DEF313C), kein XML-Content-Hash → Device-Insertion bricht die Hash-Kette nicht.
+Format learning: `<Hash>` in both XMLs = CRC32 of the IrProto payload
+(0x1DEF313C), no XML content hash → device insertion does not break the hash chain.
 
-Icon-Learning: Geräte-Icon kommt aus dem FB-Firmware-Type-Mapping
-(`<Type>Amplifier</Type>` = Standard-Typ → Icon). Die 6 userconfig-PNGs
-(19212300-05) sind Kanal-Logos (ChannelList), keine Geräte-Icons. Der alte
-Icon-Los-Eintrag hatte einen unbekannten Type.
+Icon learning: device icon comes from the FB firmware type mapping
+(`<Type>Amplifier</Type>` = standard type → icon). The 6 userconfig PNGs
+(19212300-05) are channel logos (ChannelList), not device icons. The old
+icon-lot entry had an unknown type.
 
-Tool-Fixes (harmony_tool.py):
-- `commands()` jetzt device-aware (Kommandos sind nested im `<Device>`-Block;
-  Namen kollidieren über Geräte hinweg, `--device`-Filter fing bisher fremde Codes).
-- `decode_code`: Raw-Branch für `0xFFFFxx00` (4 B, Protocol -1).
-- `validate`: prüft Raw-Index gegen SsIr-Count; zählt "davon N raw SsIr".
-- `extract-ir`: Filter über Device-Tag statt ActionList-Namen.
-- merge_soundbar.py: `writestr` mutiert das ZipInfo (header_offset zeigt aufs neue
-  Zip) → ZipInfo kopieren, sonst Bad-ZIP-Magic beim Folgereset.
+Tool fixes (harmony_tool.py):
+- `commands()` now device-aware (commands are nested in the `<Device>` block;
+  names collide across devices, the `--device` filter previously caught foreign codes).
+- `decode_code`: raw branch for `0xFFFFxx00` (4 B, protocol -1).
+- `validate`: checks raw index against SsIr count; counts "of which N raw SsIr".
+- `extract-ir`: filter via device tag instead of ActionList name.
+- merge_soundbar.py: `writestr` mutates the ZipInfo (header_offset points to the new
+  zip) → copy ZipInfo, otherwise bad-ZIP magic on subsequent reset.
 
-Verifikation (alle grün):
-- `validate work/denon_soundbar_surgical.ezhex`: PASS, 143 Codes (125 Original
-  unangetastet + 18 raw), IrProto byte-identisch, Hash-Kette konsistent,
-  XML wellformed, ZIP-CRC 45 Entries.
-- Original-Dump-Regression: PASS (125).
-- Nutzer-Zustand unverändert: help.db, RfSetting, statetracker, favstart ✓.
-- TV 73 Codes / HTPC 52 Codes / Soundbar 18 raw, exakt.
+Verification (all green):
+- `validate work/denon_soundbar_surgical.ezhex`: PASS, 143 codes (125 original
+  untouched + 18 raw), IrProto byte-identical, hash chain consistent,
+  XML wellformed, ZIP-CRC 45 entries.
+- Original dump regression: PASS (125).
+- User state unchanged: help.db, RfSetting, statetracker, favstart ✓.
+- TV 73 codes / HTPC 52 codes / soundbar 18 raw, exact.
 
-ARTEFAKT: `work/denon_soundbar_surgical.ezhex` (72303 B,
+ARTIFACT: `work/denon_soundbar_surgical.ezhex` (72303 B,
 sha256 `4c2f6e51bf7684a85ad0927db93826aad8e07f4f22fb13703e61d34c3d85c5f1`)
 
-Offen: Flash (`concordance -C`, siehe §6, Backup vorher, Rollback möglich);
-User testet erst die aktuelle Config. Danach optional: GitHub-Repo (vom User
-als letzter Schritt gewünscht), Soundbar in Aktivitäten integrate.
+Open: flash (`concordance -C`, see §6, backup beforehand, rollback possible);
+user tests the current config first. Then optional: GitHub repo (requested by user
+as last step), integrate soundbar into activities.
 
-### Phase 8.1: Flash + libconcord-GetIdentity-Fix (2026-12-07, abends)
+### Phase 8.1: Flash + libconcord GetIdentity fix (2026-12-07, evening)
 
-Flash: erfolgreich + verifiziert.
-- Vorab: Identity crashte reproduktiv (`*** buffer overflow detected ***`),
-  Root Cause in libconcord, nicht am Gerät: `CRemoteZ_USBNET::Read()` recv't bis
-  1600 Bytes und `memcpy` kopiert alle in den Aufrufer-Buffer (`rsp[60]`/`rgn[64]`)
-  → FORTIFY-Abort bei Device-Antworten >60 B. Nach Reconnect/Re-Enumeration
-  sendet die FB größere Antworten als morgens → Crash.
-- Fix (src/concordance/libconcord/remote_z.cpp): alle kleinen Rsp-Buffer
-  (8× rsp[60], rgn/rgz/rgv[64]) → 1600; USBNET-ParseParams-Grenze `n < 32`
-  (TParamList.p[32]); Kommentar am Read().
-- concordance.c: PATCH 2 (Identity-Skip für DUMP_CONFIG) wieder
-  zurückgenommen, `read_config_from_remote` braucht `ri.valid_config`/
-  `ri.config_bytes_used` aus GetIdentity. PATCH 1 (Skip nur für WRITE) bleibt.
+Flash: successful + verified.
+- Beforehand: identity crashed reproducibly (`*** buffer overflow detected ***`),
+  root cause in libconcord, not on the device: `CRemoteZ_USBNET::Read()` recv's up to
+  1600 bytes and `memcpy` copies all into the caller buffer (`rsp[60]`/`rgn[64]`)
+  → FORTIFY abort on device responses >60 B. After reconnect/re-enumeration
+  the FB sends larger responses than in the morning → crash.
+- Fix (src/concordance/libconcord/remote_z.cpp): all small Rsp buffers
+  (8× rsp[60], rgn/rgz/rgv[64]) → 1600; USBNET ParseParams limit `n < 32`
+  (TParamList.p[32]); comment at Read().
+- concordance.c: PATCH 2 (identity skip for DUMP_CONFIG) reverted
+  back, `read_config_from_remote` needs `ri.valid_config`/
+  `ri.config_bytes_used` from GetIdentity. PATCH 1 (skip only for WRITE) stays.
 - Rebuild: `cd src/concordance/libconcord && make -j` → `.libs/libconcord.so.6.0.0`
-  nach `build/lib/` (+Symlinks); CLI: `gcc -o build/bin/concordance
+  to `build/lib/` (+symlinks); CLI: `gcc -o build/bin/concordance
   src/concordance/concordance/concordance.c -I build/include -L build/lib
-  -l:libconcord.so.6`. Immer `LD_LIBRARY_PATH=~/harmony-re/build/lib
-  build/bin/concordance` benutzen, /usr/bin/concordance (1.5) hat den Alt-Bug!
-- Runbook: Identity ✓ (Harmony 900, FW 7.5) → Backup `work/backup_vor_soundbar.EZHex`
-  (inhaltlich == dump_1, 45/45 Entries) → Flash `-C work/denon_soundbar_surgical.ezhex`
-  (Writing 100% = 67 KiB, Finalizing 100%, Reboot-Phase Error 11 = erwartet) →
-  `tools/fb_net_setup.sh` (FB nach ~5 s wieder da) → Readback
+  -l:libconcord.so.6`. Always use `LD_LIBRARY_PATH=~/harmony-re/build/lib
+  build/bin/concordance`, /usr/bin/concordance (1.5) has the old bug!
+- Runbook: identity ✓ (Harmony 900, FW 7.5) → backup `work/backup_vor_soundbar.EZHex`
+  (content == dump_1, 45/45 entries) → flash `-C work/denon_soundbar_surgical.ezhex`
+  (Writing 100% = 67 KiB, Finalizing 100%, Reboot phase Error 11 = expected) →
+  `tools/fb_net_setup.sh` (FB back after ~5 s) → readback
   `work/verify_soundbar.EZHex` (69086 B).
-- Verifikation Readback: validate gesamt PASS (143 Codes, 18 raw SsIr),
-  inspect zeigt Gerät 495704 / Amplifier / Denon / "Soundbar" mit allen Actions,
-  45/45 ZIP-Entries inhaltlich identisch zur geschriebenen Config.
-  Config Flash Used: 64→65 KiB.
-- Clean-Build (ohne _DEBUG) ebenfalls verifiziert → build/lib = Clean-Build.
-  Einmaliger Error-1-Blip direkt nach dem Rebuild war transient (USBNET-Session),
-  nicht build-abhängig.
+- Readback verification: validate overall PASS (143 codes, 18 raw SsIr),
+  inspect shows device 495704 / Amplifier / Denon / "soundbar" with all actions,
+  45/45 ZIP entries content-identical to the written config.
+  Config flash used: 64→65 KiB.
+- Clean build (without _DEBUG) also verified → build/lib = clean build.
+  One-off Error-1 blip directly after the rebuild was transient (USBNET session),
+  not build-dependent.
 
 Rollback: `LD_LIBRARY_PATH=~/harmony-re/build/lib build/bin/concordance -C
-work/backup_vor_soundbar.EZHex` (Original-Config).
+work/backup_vor_soundbar.EZHex` (original config).
 
-## Phase 9: Volume-Rollen + Generalisierungs-Tool + GitHub (2026-12-07, fertig)
+## Phase 9: Volume roles + generalization tool + GitHub (2026-12-07, done)
 
-- Volume-Rollen: Denon Soundbar (495704) als VOLUME-Gerät in den Activities
-  „Film schauen", „Fernsehen", „Chromecast" (Backup `work/backup_vor_volume.EZHex`,
-  Flash, Readback `work/verify_volume.EZHex`, Rollen verifiziert; Nutzer: „Das klappt").
-- `tools/harmony_add_device.py` (neu): Gerät aus IR-Codeset bauen,
-  Pronto→SsIr-Pulse (µs), Panasonic-48-Keycode-Crosscheck, SsIr-Dedup/Merge
-  (bestehende Entries bleiben erhalten), Device-Block + ActionLists-Generierung,
-  `<Commands><Properties>` (Timing, Default = verifiziertes Artefakt),
-  `--labels`/`--order labels` (Button-Reihenfolge), `--carrier-hz`, `--cmd-props`,
-  Verifikations-Suite (Hash-Kette, IrProto-Identität, Original-Commands, ZIP-CRC).
-- Tests A-D (alle PASS):
-  A) Denon-Reproduktion aus dump_1 + Codeset → Device-Block & ActionLists
-     byte-identisch zum geflashten Artefakt, SsIr-µs 18/18 identisch
-     (Carrier −25 ns = 0.1 %, aus Pronto-Herratherleitung statt 38-kHz-Annahme);
-  B) Merge auf Config mit 2 Fremd-Entries → 20 Entries, Fakes bei 0/1 erhalten,
-     neue Codes 2..19, Rest-XML unverändert;
-  C) Dedup: 2. Gerät mit gleichen Wellenformen → keine Duplikate (18 Entries),
-     nutzt Indizes 0..17;
-  D) Device-ID-Kollision → sauberer Fehler (Exit 1).
-- GitHub: Repo `BigWhoopM/harmony-900-config` (public, GPL-3.0),
-  Commit a417eed: Tools + Docs + README (Anleitung, Safety, KI-Kennzeichnung:
-  lokale KI / Hermes-Agent, keine personenbezogenen Dumps; .gitignore
-  slice backups/, work/, logs/, build/, src/).
-- FB-Status: Harmony 900 dran, Identity ✓ (FW 7.5, HW 0.0.15, Config 65 KiB).
+- Volume roles: Denon soundbar (495704) as VOLUME device in the activities
+  "Film schauen", "Fernsehen", "Chromecast" (backup `work/backup_vor_volume.EZHex`,
+  flash, readback `work/verify_volume.EZHex`, roles verified; user: "That works").
+- `tools/harmony_add_device.py` (new): build device from IR codeset,
+  Pronto→SsIr pulses (µs), Panasonic-48-keycode crosscheck, SsIr dedup/merge
+  (existing entries preserved), device block + ActionLists generation,
+  `<Commands><Properties>` (timing, default = verified artifact),
+  `--labels`/`--order labels` (button order), `--carrier-hz`, `--cmd-props`,
+  verification suite (hash chain, IrProto identity, original commands, ZIP-CRC).
+- Tests A-D (all PASS):
+  A) Denon reproduction from dump_1 + codeset → device block & ActionLists
+     byte-identical to the flashed artifact, SsIr-µs 18/18 identical
+     (carrier −25 ns = 0.1 %, from Pronto manufacturer derivation instead of 38-kHz assumption);
+  B) Merge onto config with 2 foreign entries → 20 entries, fakes preserved at 0/1,
+     new codes 2..19, rest XML unchanged;
+  C) Dedup: 2nd device with same waveforms → no duplicates (18 entries),
+     uses indices 0..17;
+  D) Device-ID collision → clean error (Exit 1).
+- GitHub: repo `BigWhoopM/harmony-900-config` (public, GPL-3.0),
+  commit a417eed: tools + docs + README (instructions, safety, AI disclosure:
+  local AI / Hermes-agent, no personal dumps; .gitignore
+  slices backups/, work/, logs/, build/, src/).
+- FB status: Harmony 900 connected, identity ✓ (FW 7.5, HW 0.0.15, Config 65 KiB).

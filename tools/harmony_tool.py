@@ -1,25 +1,25 @@
 #!/usr/bin/env python3
-"""harmony_tool.py: Offline-Tooling für Logitech Harmony 900 Konfigurationen.
+"""harmony_tool.py: Offline tooling for Logitech Harmony 900 configurations.
 
-Read-only gegen Backups; inject-device schreibt NUR eine neue Ausgabedatei.
-Spezifikation: docs/FORMAT_SPEC.md
+Read-only against backups; inject-device writes ONLY a new output file.
+Specification: docs/FORMAT_SPEC.md
 
-Subkommandos:
-  inspect     <dump>                       Config-ZIP parsen → JSON (Geräte/Kommandos/Aktivitäten)
+Subcommands:
+  inspect     <dump>                       Parse config ZIP -> JSON (devices/commands/activities)
   extract-ir  <dump> [--command N] [--device ID] [--out FILE]
-                                           Alle IR-Codes dekodieren (Protokoll/Payload/Addr/Cmd)
+                                           Decode all IR codes (protocol/payload/addr/cmd)
   encode-ir   --protocol N (--payload HEX | --addr H --cmd H | --pronto HEX)
               [--dump <dump>] [--out FILE]
-                                           Harmony-Code aus IR-Parametern bauen (Präfix/Trailer
-                                           werden aus Vorlage-Codes im --dump abgeleitet)
+                                           Build Harmony code from IR parameters (prefix/trailer
+                                           derived from template codes in --dump)
   inject-device <dump> --device-json F --out FILE.zip [--ezhex] [--ri-from REF]
-                                           Testgerät in Kopie injizieren + ZIP neu packen + validieren
-                                           (--ezhex: zusätzlich gerätetaugliches .EZHex schreiben)
-  validate    <file>                       ZIP-CRC32 + IrProto-Hash-Kette + XML + Code-Struktur
-                                           (.ezhex-Container werden automatisch entpackt)
+                                           Inject test device into a copy + repack ZIP + validate
+                                           (--ezhex: additionally write a device-ready .EZHex)
+  validate    <file>                       ZIP-CRC32 + IrProto hash chain + XML + code structure
+                                           (.ezhex containers are unpacked automatically)
   to-ezhex    <infile> [-o OUT] [--ri-from REF.EZHEX]
-                                           ZIP/.bin → .EZHex (XML-Header + BINARYDATASIZE +
-                                           XOR-CHECKSUM neu; RI-Werte aus --ri-from oder Defaults)
+                                           ZIP/.bin -> .EZHex (XML header + BINARYDATASIZE +
+                                           XOR checksum rebuilt; RI values from --ri-from or defaults)
 """
 import argparse, io, json, os, re, struct, sys, zipfile, zlib
 import xml.etree.ElementTree as ET
@@ -27,10 +27,10 @@ import xml.etree.ElementTree as ET
 PROG = os.path.basename(__file__)
 
 # ---------------------------------------------------------------------------
-# Checksummen (verifiziert, siehe FORMAT_SPEC.md §6)
+# Checksums (verified, see FORMAT_SPEC.md section 6)
 # ---------------------------------------------------------------------------
 def crc8_platform(data: bytes) -> int:
-    """CRC-8 MSB-first, poly=0x21, init=0x00, verifiziert: XmlUserRfSetting.xml→0xF3, help.db→0x4C."""
+    """CRC-8 MSB-first, poly=0x21, init=0x00, verified: XmlUserRfSetting.xml->0xF3, help.db->0x4C."""
     c = 0
     for b in data:
         c ^= b
@@ -39,7 +39,7 @@ def crc8_platform(data: bytes) -> int:
     return c
 
 def irproto_hash_ok(ip: bytes):
-    """-> (stored, calc, ok). CRC32 LE32 über ip[8:] muss stored == calc sein."""
+    """-> (stored, calc, ok). CRC32 LE32 over ip[8:] must have stored == calc."""
     if len(ip) < 8:
         return None, None, False
     stored = struct.unpack('<I', ip[0:4])[0]
@@ -47,13 +47,13 @@ def irproto_hash_ok(ip: bytes):
     return stored, calc, stored == calc
 
 # ---------------------------------------------------------------------------
-# EZHex-Container (.EZHex = XML-Header + ZIP-Daten), verifiziert 2026-12-07
-# Header-Template: libconcord src/libconcord/xml_headers.h (config_header),
-# 16 Platzhalter: 2× (PROTOCOL, SKIN, FLASH_MFG, FLASH_ID, HW_MAJOR, HW_MINOR,
+# EZHex container (.EZHex = XML header + ZIP data), verified 2026-12-07
+# Header template: libconcord src/libconcord/xml_headers.h (config_header),
+# 16 placeholders: 2x (PROTOCOL, SKIN, FLASH_MFG, FLASH_ID, HW_MAJOR, HW_MINOR,
 # SOFTWARETYPE) + BINARYDATASIZE + CHECKSUM.
-# CHECKSUM = XOR über alle ZIP-Bytes, Startwert 0x69 (NICHT über den Header!).
-# BINARYDATASIZE = ZIP-Länge. Header-Ende = erstes PK\x03\x04.
-# Verifikation: Template + dump_1.bin → byte-identisch zu dump_1.ezhex.
+# CHECKSUM = XOR over all ZIP bytes, start value 0x69 (NOT over the header!).
+# BINARYDATASIZE = ZIP length. Header end = first PK\x03\x04.
+# Verification: template + dump_1.bin -> byte-identical to dump_1.ezhex.
 # ---------------------------------------------------------------------------
 EZHEX_SEED = 0x69
 
@@ -63,28 +63,28 @@ RI_DEFAULTS = dict(protocol=15, skin=61, flash_mfg=0x01, flash_id=0x49,
                    hw_major=0, hw_minor=0, fw_type=0)
 
 def ezhex_checksum(data: bytes) -> int:
-    """XOR-Checksumme über ALLE Datenbytes (Startwert 0x69), über das ZIP, nicht den Header."""
+    """XOR checksum over ALL data bytes (start value 0x69), over the ZIP, not the header."""
     c = EZHEX_SEED
     for b in data:
         c ^= b
     return c
 
 def read_ezhex(path):
-    """.ezhex parsen → (header_str, zip_bytes, ri_dict). Validiert Größe + Checksumme."""
+    """.ezhex parse -> (header_str, zip_bytes, ri_dict). Validates size + checksum."""
     with open(path, 'rb') as f:
         data = f.read()
     i = data.find(b'PK\x03\x04')
     if i < 0:
-        raise ValueError('Kein ZIP-Local-Header (PK) in %s' % path)
+        raise ValueError('No ZIP local header (PK) in %s' % path)
     header = data[:i].decode('utf-8')
     m = re.search(r'<BINARYDATASIZE>(\d+)</BINARYDATASIZE>', header)
     if m and int(m.group(1)) != len(data) - i:
-        raise ValueError('BINARYDATASIZE %s != tatsächliche ZIP-Länge %d' % (m.group(1), len(data) - i))
+        raise ValueError('BINARYDATASIZE %s != actual ZIP length %d' % (m.group(1), len(data) - i))
     m = re.search(r'<CHECKSUM>(\d+)</CHECKSUM>', header)
     if m:
         calc = ezhex_checksum(data[i:])
         if int(m.group(1)) != calc:
-            raise ValueError('CHECKSUM falsch: stored=%s calc=%d' % (m.group(1), calc))
+            raise ValueError('CHECKSUM wrong: stored=%s calc=%d' % (m.group(1), calc))
     ri = {}
     for key, tag in (('protocol', 'PROTOCOL'), ('skin', 'SKIN'), ('fw_type', 'SOFTWARETYPE')):
         mm = re.search(r'<%s>(\d+)</%s>' % (tag, tag), header)
@@ -99,7 +99,7 @@ def read_ezhex(path):
     return header, data[i:], ri
 
 def write_ezhex(zip_bytes: bytes, out_path: str, ri=None, ref_ezhex=None):
-    """ZIP-Bytes → .EZHex-Datei: Header-Template füllen + BINARYDATASIZE + XOR-CHECKSUM."""
+    """ZIP bytes -> .EZHex file: fill header template + BINARYDATASIZE + XOR checksum."""
     r = dict(RI_DEFAULTS)
     if ref_ezhex:
         _, _, r_ref = read_ezhex(ref_ezhex)
@@ -122,9 +122,9 @@ def write_ezhex(zip_bytes: bytes, out_path: str, ri=None, ref_ezhex=None):
 # Config-Zugriff
 # ---------------------------------------------------------------------------
 class HarmonyConfig:
-    """Lädt das Konfigurations-ZIP, oder einen .EZHex-Container (XML-Header
-    wird verworfen, ZIP-Daten extrahiert; region_01.bin ist ein ETHANOL-Container
-    und kein Config-ZIP!)."""
+    """Loads the configuration ZIP, or an .EZHex container (XML header
+    is discarded, ZIP data extracted; region_01.bin is an ETHANOL container
+    and not a config ZIP!)."""
 
     def __init__(self, path):
         self.path = path
@@ -138,19 +138,19 @@ class HarmonyConfig:
             self.zf = zipfile.ZipFile(path)
         bad = self.zf.testzip()
         if bad:
-            raise ValueError('ZIP-CRC32-Fehler bei Eintrag %s' % bad)
+            raise ValueError('ZIP-CRC32 error on entry %s' % bad)
         self.names = self.zf.namelist()
         self.user_xml = self.zf.read('userconfig/UserConfiguration.xml').decode('utf-8')
         self.actions_xml = self.zf.read('userconfig/ActionLists.xml').decode('utf-8')
         self.irproto = self.zf.read('userconfig/IrProto.bin')
 
-    # --- Parsen ---------------------------------------------------------
+    # --- Parsing --------------------------------------------------------
     def commands(self):
-        """Alle <Command>-Blöcke: name, protocol, code (hex str ohne 0x), device (Id).
+        """All <Command> blocks: name, protocol, code (hex str without 0x), device (Id).
 
-        Kommandos sind im XML NESTED im jeweiligen <Device>-Block, der Device-Tag
-        ist die einzige verlässliche Quelle, welches Kommando zu welchem Gerät gehört
-        (Namen kollidieren über Geräte hinweg: PowerToggle bei TV und Soundbar).
+        Commands are NESTED inside the respective <Device> block in the XML; the device tag
+        is the only reliable source of which command belongs to which device
+        (names collide across devices: PowerToggle on TV and Soundbar).
         """
         out = []
         for dm in re.finditer(r'<Device>(.*?)</Device>', self.user_xml, re.S):
@@ -166,7 +166,7 @@ class HarmonyConfig:
         return out
 
     def devices(self):
-        """Geräte: Id/Type/Manufacturer/Model/Label + Buttons."""
+        """Devices: Id/Type/Manufacturer/Model/Label + Buttons."""
         devs = []
         for m in re.finditer(r'<Device>(.*?)</Device>', self.user_xml, re.S):
             blk = m.group(1)
@@ -185,11 +185,11 @@ class HarmonyConfig:
         return devs
 
     def activities(self):
-        """Aktivitäten: Id/Type + LESEBARER Label + Rollen + Power-Sequenz + StartPage.
+        """Activities: Id/Type + READABLE Label + roles + power sequence + startPage.
 
-        Learnings (2026-12-07): Der menschliche Name steht nur in
-        <Presentation><Label>, NICHT im <Type> (VirtualDvd & Co.), eine Liste
-        nach Typen allein lässt "Film schauen" & Co. komplett fehlen.
+        Learnings (2026-12-07): The human name is only in
+        <Presentation><Label>, NOT in <Type> (VirtualDvd & Co.); a list
+        by type alone would completely miss "Watch movie" & Co.
         """
         out = []
         for m in re.finditer(r'<Activity>(.*?)</Activity>', self.user_xml, re.S):
@@ -234,20 +234,20 @@ class HarmonyConfig:
 CODE_RE = re.compile(r'^[0-9A-Fa-f]+$')
 
 def decode_code(code_hex, proto_props=None):
-    """Harmony-Code-Bytes dekodieren → Struktur.
+    """Decode Harmony code bytes -> structure.
 
-    Layout (FORMAT_SPEC §8): [proto][00][presil LE16][03][b5][b6][00][payload][trailer]
-    Payload/Trailer-Länge protokollabhängig, hier generisch: Payload = Bytes ab Offset 8,
-    Trailer = Rest. Für die bekannten Protokolle (0/1) werden Länge+Inhalt zusätzlich validiert.
+    Layout (FORMAT_SPEC section 8): [proto][00][presil LE16][03][b5][b6][00][payload][trailer]
+    Payload/trailer length is protocol-dependent, here generic: payload = bytes from offset 8,
+    trailer = rest. For the known protocols (0/1) length+content are additionally validated.
     """
     if not CODE_RE.match(code_hex):
-        raise ValueError('Code enthält keine Hex-Zeichen: %r' % code_hex[:20])
+        raise ValueError('Code contains no hex characters: %r' % code_hex[:20])
     b = bytes.fromhex(code_hex)
-    # Raw-SsIr-Code (0xFFFFxx00, 4 Bytes): Index in SsIr.bin, kein Legacy-Header.
-    # (Protocol-Tag im XML ist -1; byte0==0xFF markiert Rohdaten statt Protokollblock.)
+    # Raw SsIr code (0xFFFFxx00, 4 bytes): index in SsIr.bin, no legacy header.
+    # (Protocol tag in XML is -1; byte0==0xFF marks raw data instead of a protocol block.)
     if len(b) == 4 and b[0] == 0xFF and b[1] == 0xFF and b[3] == 0x00:
         return {'proto': -1, 'raw': True, 'ssir_index': b[2], 'total_len': 4}
-    # Kaseikyo: 6 bytes payload (48 bits), kein Header
+    # Kaseikyo: 6 bytes payload (48 bits), no header
     if len(b) == 6:
         d = {'proto': 2, 'total_len': 6}
         payload = b
@@ -264,13 +264,13 @@ def decode_code(code_hex, proto_props=None):
                    'cmd': '%02X' % cmd}
         return d
     if len(b) < 9:
-        raise ValueError('Code zu kurz (%d B)' % len(b))
+        raise ValueError('Code too short (%d B)' % len(b))
     d = {'proto': b[0], 'byte1': b[1],
          'presilence': struct.unpack('<H', b[2:4])[0],
          'byte4': b[4], 'b5': b[5], 'b6': b[6], 'byte7': b[7],
          'total_len': len(b)}
     if b[1] != 0 or b[4] != 3 or b[7] != 0:
-        d['warning'] = 'Header-Invarianten verletzt (byte1!=0 oder byte4!=3 oder byte7!=0)'
+        d['warning'] = 'Header invariants violated (byte1!=0 or byte4!=3 or byte7!=0)'
     payload = b[8:]
     d['payload'] = payload
     if d['proto'] == 0:      # Samsung: 4 B Payload [addr16 BE][cmd][~cmd], Trailer [00]
@@ -281,7 +281,7 @@ def decode_code(code_hex, proto_props=None):
                        'inv': '%02X' % p[3], 'inv_ok': p[3] == (p[2] ^ 0xFF),
                        'trailer': '00'}
         else:
-            d['ir'] = {'kind': 'proto0-unbekannt', 'payload_hex': payload.hex().upper()}
+            d['ir'] = {'kind': 'proto0-unknown', 'payload_hex': payload.hex().upper()}
     elif d['proto'] == 1:    # Generic: 3 B Payload [addr8][cmd][~cmd], Trailer [01 01 00]
         if len(payload) == 6 and payload[-3:] == bytes([1, 1, 0]):
             p = payload[:3]
@@ -290,7 +290,7 @@ def decode_code(code_hex, proto_props=None):
                        'inv': '%02X' % p[2], 'inv_ok': p[2] == (p[1] ^ 0xFF),
                        'trailer': '010100'}
         else:
-            d['ir'] = {'kind': 'proto1-unbekannt', 'payload_hex': payload.hex().upper()}
+            d['ir'] = {'kind': 'proto1-unknown', 'payload_hex': payload.hex().upper()}
     elif d['proto'] == 2:    # Kaseikyo: 6 B Payload [vendor_lo][vendor_hi][vendor_parity][addr_lo][addr_hi][cmd]
         if len(payload) == 6:
             vendor_lo = payload[0]
@@ -304,44 +304,44 @@ def decode_code(code_hex, proto_props=None):
                        'addr': '%02X%02X' % (addr_hi, addr_lo),
                        'cmd': '%02X' % cmd}
         else:
-            d['ir'] = {'kind': 'proto2-unbekannt', 'payload_hex': payload.hex().upper()}
+            d['ir'] = {'kind': 'proto2-unknown', 'payload_hex': payload.hex().upper()}
     else:
         d['ir'] = {'kind': 'proto%d-generic' % d['proto'], 'payload_hex': payload.hex().upper()}
     return d
 
 def protocol_template(cfg: HarmonyConfig, proto: int):
-    """Präfix (Bytes 0-7) + Trailer-Länge + Payload-Länge aus den Codes dieses Protokolls ableiten."""
+    """Derive prefix (bytes 0-7) + trailer length + payload length from the codes of this protocol."""
     codes = [c for c in cfg.commands() if c['protocol'] == proto]
     if not codes:
-        raise ValueError('Kein Code mit Protokoll %d im Dump' % proto)
+        raise ValueError('No code with protocol %d in dump' % proto)
     decoded = [decode_code(c['code']) for c in codes]
     prefixes = set(bytes.fromhex(c['code'])[:8].hex().upper() for c in codes)
     if len(prefixes) != 1:
-        raise ValueError('Protokoll %d hat nicht-konstantes Präfix: %s' % (proto, prefixes))
+        raise ValueError('Protocol %d has non-constant prefix: %s' % (proto, prefixes))
     kinds = set(d['ir']['kind'] for d in decoded)
-    # Trailer/Payload-Länge aus bekannten kinds
+    # Trailer/payload length from known kinds
     trailer = {'samsung32': '00', 'nec24': '010100'}.get(list(kinds)[0] if len(kinds) == 1 else '', None)
     paylen = {'samsung32': 4, 'nec24': 3}.get(list(kinds)[0] if len(kinds) == 1 else '', None)
     # Kaseikyo (48-bit): VendorID(16) + Parity(4) + Address(12) + Command(8) + Parity(8)
-    # Für Denon: Address = 52 54 32 00, Command varies
+    # For Denon: Address = 52 54 32 00, Command varies
     if 'kaseikyo' in kinds or proto == 2:
-        # Kaseikyo: 6 bytes payload (48 bits), kein Trailer
+        # Kaseikyo: 6 bytes payload (48 bits), no trailer
         trailer = ''
         paylen = 6
     if trailer is None or paylen is None:
-        raise ValueError('Protokoll %d: unbekanntes Code-Format (%s), nur Samsung(0)/Generic(1)/Kaseikyo(2) '
-                         'template-gestützt; für fremde Protokolle Präfix/Trailer manuell setzen'
+        raise ValueError('Protocol %d: unknown code format (%s), only Samsung(0)/Generic(1)/Kaseikyo(2) '
+                         'template-supported; for foreign protocols set prefix/trailer manually'
                          % (proto, kinds))
     return {'prefix': prefixes.pop(), 'payload_len': paylen, 'trailer': trailer,
             'kinds': kinds, 'n_codes': len(codes), 'experimental': False}
 
 def build_code(proto: int, payload_hex: str, template: dict) -> str:
-    """Code aus Präfix + [00] + Payload + Trailer bauen; strukturell validieren."""
+    """Build code from prefix + [00] + payload + trailer; validate structurally."""
     payload = bytes.fromhex(payload_hex)
     if len(payload) != template['payload_len']:
-        raise ValueError('Payload-Länge %d != erwartet %d (Protokoll %s)'
+        raise ValueError('Payload length %d != expected %d (protocol %s)'
                          % (len(payload), template['payload_len'], template['kinds']))
-    # Inverse-Check wo definiert
+    # Inverse check where defined
     kind = list(template['kinds'])[0] if template['kinds'] and len(template['kinds']) == 1 else None
     if kind == 'samsung32' and payload[3] != (payload[2] ^ 0xFF):
         raise ValueError('Samsung: payload[3] (%02X) != ~payload[2] (%02X)'
@@ -349,25 +349,25 @@ def build_code(proto: int, payload_hex: str, template: dict) -> str:
     if kind == 'nec24' and payload[2] != (payload[1] ^ 0xFF):
         raise ValueError('NEC24: payload[2] (%02X) != ~payload[1] (%02X)'
                          % (payload[2], payload[1] ^ 0xFF))
-    # Präfix ist bereits 8 Bytes [0..7] (inkl. byte7=00), kein zusätzliches 00!
+    # Prefix is already 8 bytes [0..7] (incl. byte7=00), no extra 00!
     code = bytes.fromhex(template['prefix']) + payload + bytes.fromhex(template['trailer'])
     return code.hex().upper()
 
 # ---------------------------------------------------------------------------
-# Pronto-Hex-Decoder (Samsung & NEC), für Flipper-.ir-Konvertierung
+# Pronto hex decoder (Samsung & NEC), for Flipper .ir conversion
 # ---------------------------------------------------------------------------
-PRONTO_UNIT_US = 0.241242  # Pronto-Zeiteinheit
+PRONTO_UNIT_US = 0.241242  # Pronto time unit
 
 def parse_pronto(hexstr):
-    """Pronto-Hex (mit/ohne Leerzeichen, optional 0x) → (carrier_word, [burst_counts])."""
+    """Pronto hex (with/without spaces, optional 0x) -> (carrier_word, [burst_counts])."""
     h = re.sub(r'[\s,]', '', hexstr.strip())
     if h.lower().startswith('0x'):
         h = h[2:]
     if len(h) % 4:
-        raise ValueError('Pronto-Hex-Länge nicht vielmultiple: %d' % len(h))
+        raise ValueError('Pronto hex length not a multiple of 4: %d' % len(h))
     words = [int(h[i:i+4], 16) for i in range(0, len(h), 4)]
     if len(words) < 4:
-        raise ValueError('Pronto zu kurz')
+        raise ValueError('Pronto too short')
     return words[0], words[2:]
 
 def bursts_to_us(bursts):
@@ -377,15 +377,15 @@ def _approx(a, b, tol=0.25):
     return abs(a - b) <= max(a, b) * tol
 
 def decode_pronto(hexstr):
-    """Pronto → {'kind': 'samsung32'/'nec24'/..., 'value'/...}.
+    """Pronto -> {'kind': 'samsung32'/'nec24'/..., 'value'/...}.
 
-    Samsung: Header 4500/4500, Bits 560/1690(1) bzw. 560/560(0), LSB-first.
-    NEC:     Header 9000/4500, gleiche Bits, LSB-first (32 Bit: addr ~addr cmd ~cmd).
+    Samsung: header 4500/4500, bits 560/1690(1) or 560/560(0), LSB-first.
+    NEC:     header 9000/4500, same bits, LSB-first (32 bit: addr ~addr cmd ~cmd).
     """
     carrier, bursts = parse_pronto(hexstr)
     us = bursts_to_us(bursts)
     if len(us) < 2 + 64:
-        raise ValueError('Pronto zu wenige Bursts (%d)' % len(us))
+        raise ValueError('Pronto has too few bursts (%d)' % len(us))
     mark, space = us[0], us[1]
     kind = None
     if _approx(mark, 4500) and _approx(space, 4500):
@@ -393,14 +393,14 @@ def decode_pronto(hexstr):
     elif _approx(mark, 9000) and _approx(space, 4500):
         kind = 'nec24'
     if kind is None:
-        raise ValueError('Unbekannter Protokoll-Header: mark=%.0fµs space=%.0fµs '
-                         '(erwartet Samsung 4500/4500 oder NEC 9000/4500)' % (mark, space))
-    # Bits lesen: mark ~560, space ~1690 → 1, ~560 → 0; LSB-first; max 32 Bits
+        raise ValueError('Unknown protocol header: mark=%.0fµs space=%.0fµs '
+                         '(expected Samsung 4500/4500 or NEC 9000/4500)' % (mark, space))
+    # Read bits: mark ~560, space ~1690 -> 1, ~560 -> 0; LSB-first; max 32 bits
     value = 0
     i = 2
     for bit in range(32):
         if i + 1 >= len(us):
-            raise ValueError('Pronto endet nach %d Bits' % bit)
+            raise ValueError('Pronto ends after %d bits' % bit)
         m, s = us[i], us[i + 1]
         if not _approx(m, 560, 0.3):
             raise ValueError('Bit %d: Mark %.0fµs != ~560µs' % (bit, m))
@@ -409,18 +409,18 @@ def decode_pronto(hexstr):
         elif _approx(s, 560, 0.3):
             v = 0
         else:
-            raise ValueError('Bit %d: Space %.0fµs nicht decodierbar' % (bit, s))
+            raise ValueError('Bit %d: Space %.0fµs not decodable' % (bit, s))
         value |= v << bit
         i += 2
     res = {'kind': kind, 'value': '0x%08X' % value, 'carrier_word': '0x%04X' % carrier,
            'header_us': [round(mark), round(space)]}
     if kind == 'samsung32':
-        # value: erster Sende-Bit = Bit 0. Harmony-Payload = On-Air-Bytes:
+        # value: first transmitted bit = bit 0. Harmony payload = on-air bytes:
         payload = bytes(bitrev8((value >> (8 * k)) & 0xFF) for k in range(4))
         addr, cmd = samsung32_from_payload(payload)
         res.update({'payload_hex': payload.hex().upper(), 'addr': '%04X' % addr,
                     'cmd': '%02X' % cmd, 'inv': '%02X' % (cmd ^ 0xFF), 'inv_ok': True})
-    else:  # nec24: value = [addr | ~addr<<8 | cmd<<16 | ~cmd<<24] (LSB-first-Sendeordnung)
+    else:  # nec24: value = [addr | ~addr<<8 | cmd<<16 | ~cmd<<24] (LSB-first transmit order)
         addr = value & 0xFF
         naddr = (value >> 8) & 0xFF
         cmd = (value >> 16) & 0xFF
@@ -431,37 +431,37 @@ def decode_pronto(hexstr):
     return res
 
 # ---------------------------------------------------------------------------
-# Samsung32-Konvertierung (Flipper/HA-Kanon ↔ Harmony-Payload)
-# Verifiziert gegen den Dump: addr=0x07, cmd=0x02 (Power) → Payload E0E040BF
-# = PowerToggle-Code im Backup. Quelle: home-assistant-libs/infrared-protocols
+# Samsung32 conversion (Flipper/HA canonical <-> Harmony payload)
+# Verified against the dump: addr=0x07, cmd=0x02 (Power) -> payload E0E040BF
+# = PowerToggle code in the backup. Source: home-assistant-libs/infrared-protocols
 # (Samsung32Command): data = addr | addr<<8 | cmd<<16 | ~cmd<<24, LSB-first;
-# Harmony-Payload = On-Air-Bytes = bitrev8(data-Bytes in LSB-first-Ordnung).
+# Harmony payload = on-air bytes = bitrev8(data bytes in LSB-first order).
 # ---------------------------------------------------------------------------
 def bitrev8(b: int) -> int:
     return int(format(b & 0xFF, '08b')[::-1], 2)
 
 def samsung32_payload(addr: int, cmd: int) -> bytes:
-    """(addr, cmd) kanonisch → Harmony proto-0 Payload (4 B, On-Air-Reihenfolge)."""
+    """(addr, cmd) canonical -> Harmony proto-0 payload (4 B, on-air order)."""
     if addr <= 0xFF:
-        a_lo = a_hi = addr & 0xFF      # Standard: Adressbyte doppelt
+        a_lo = a_hi = addr & 0xFF      # Default: address byte doubled
     else:
-        a_lo = addr & 0xFF             # Extended: 16-Bit-Adresse
+        a_lo = addr & 0xFF             # Extended: 16-bit address
         a_hi = (addr >> 8) & 0xFF
     data = a_lo | (a_hi << 8) | ((cmd & 0xFF) << 16) | ((~cmd & 0xFF) << 24)
     return bytes(bitrev8((data >> (8 * k)) & 0xFF) for k in range(4))
 
 def samsung32_from_payload(payload: bytes):
-    """Harmony proto-0 Payload → (addr, cmd), Reverse-Konvertierung."""
+    """Harmony proto-0 payload -> (addr, cmd), reverse conversion."""
     if len(payload) != 4:
-        raise ValueError('Samsung32-Payload muss 4 Bytes sein, ist %d' % len(payload))
+        raise ValueError('Samsung32 payload must be 4 bytes, is %d' % len(payload))
     d = [bitrev8(b) for b in payload]   # d0=addr_lo, d1=addr_hi, d2=cmd, d3=~cmd
     if d[3] != (d[2] ^ 0xFF):
-        raise ValueError('Samsung32: cmd/%x und ~cmd/%x inkonsistent' % (d[2], d[3]))
+        raise ValueError('Samsung32: cmd/%x and ~cmd/%x inconsistent' % (d[2], d[3]))
     addr = d[0] if d[0] == d[1] else (d[0] | d[1] << 8)
     return addr, d[2]
 
 def parse_flipper_ir(path):
-    """Flipper .ir parsen → Liste von Entries (parsed: protocol/address/command; raw: data)."""
+    """Parse Flipper .ir -> list of entries (parsed: protocol/address/command; raw: data)."""
     entries, cur = [], {}
     with open(path) as f:
         for line in f:
@@ -489,15 +489,15 @@ def parse_flipper_ir(path):
     return entries
 
 def _le32(field):
-    """Flipper-Feld '07 00 00 00' → int (Little-Endian, 32-Bit)."""
+    """Flipper field '07 00 00 00' -> int (little-endian, 32-bit)."""
     return int.from_bytes(bytes(field), 'little') if field else 0
 
 def samsung32_decode_raw(us):
-    """Samsung32 aus µs-Paaren (Flipper raw) dekodieren → ((addr, cmd), payload).
+    """Decode Samsung32 from µs pairs (Flipper raw) -> ((addr, cmd), payload).
 
-    us: positive Werte = Mark, negative = Space ODER gerade Indizes = Mark /
-    ungerade Indizes = Space. Header 4500/4500; Bit: Mark 560, Space 1690→1
-    bzw. 560→0; LSB-first; 32 Bits.
+    us: positive values = mark, negative = space OR even indices = mark /
+    odd indices = space. Header 4500/4500; bit: mark 560, space 1690->1
+    or 560->0; LSB-first; 32 bits.
     """
     signed = any(v < 0 for v in us)
     if signed:
@@ -507,7 +507,7 @@ def samsung32_decode_raw(us):
         marks = us[0::2]
         spaces = us[1::2]
     if len(marks) < 2 or not _approx(marks[0], 4500) or not _approx(spaces[0], 4500):
-        raise ValueError('kein Samsung32-Header (mark=%.0f space=%.0f µs)' % (marks[0], spaces[0]))
+        raise ValueError('no Samsung32 header (mark=%.0f space=%.0f µs)' % (marks[0], spaces[0]))
     value = 0
     for bit in range(32):
         i = bit + 1
@@ -518,14 +518,14 @@ def samsung32_decode_raw(us):
         elif _approx(spaces[i], 560, 0.35):
             v = 0
         else:
-            raise ValueError('Bit %d: Space %.0f µs nicht decodierbar' % (bit, spaces[i]))
+            raise ValueError('Bit %d: Space %.0f µs not decodable' % (bit, spaces[i]))
         value |= v << bit
-    data = value  # erster Sende-Bit = Bit 0
+    data = value  # first transmitted bit = bit 0
     payload = bytes(bitrev8((data >> (8 * k)) & 0xFF) for k in range(4))
     return samsung32_from_payload(payload), payload
 
 # ---------------------------------------------------------------------------
-# Subkommandos
+# Subcommands
 # ---------------------------------------------------------------------------
 def cmd_inspect(args):
     cfg = HarmonyConfig(args.dump)
@@ -533,14 +533,14 @@ def cmd_inspect(args):
            'root_props': cfg.root_props(), 'protocol_hash_chain': cfg.protocol_cache_hash(),
            'devices': cfg.devices(), 'n_commands': len(cfg.commands()),
            'n_action_lists': len(cfg.action_lists()), 'activities': cfg.activities()}
-    # Kommando-Übersicht (kurz)
+    # Command overview (brief)
     out['commands'] = [{'name': c['name'], 'proto': c['protocol'], 'code': c['code']}
                        for c in cfg.commands()]
     s = json.dumps(out, indent=2, ensure_ascii=False)
     if args.out:
         with open(args.out, 'w') as f:
             f.write(s)
-        print('geschreiben: %s (%d Bytes)' % (args.out, len(s)))
+        print('written: %s (%d bytes)' % (args.out, len(s)))
     else:
         print(s)
 
@@ -565,18 +565,18 @@ def cmd_extract_ir(args):
     if args.out:
         with open(args.out, 'w') as f:
             f.write(s)
-        print('geschreiben: %s (%d Codes)' % (args.out, len(rows)))
+        print('written: %s (%d codes)' % (args.out, len(rows)))
     else:
         print(s)
 
 def cmd_encode_ir(args):
-    # Payload bestimmen
+    # Determine payload
     if args.payload:
         payload_hex = args.payload.replace(' ', '')
     elif args.pronto:
         dec = decode_pronto(args.pronto)
         payload_hex = dec['payload_hex']
-        print('Pronto dekodiert: %s → Payload %s (addr=%s cmd=%s inv_ok=%s)'
+        print('Pronto decoded: %s -> payload %s (addr=%s cmd=%s inv_ok=%s)'
               % (dec['kind'], payload_hex, dec.get('addr') or dec.get('nec_addr'),
                  dec.get('cmd') or dec.get('nec_cmd'),
                  dec.get('inv_ok', dec.get('nec_inv_ok'))))
@@ -588,17 +588,17 @@ def cmd_encode_ir(args):
         else:
             payload_hex = '%02X%02X%02X' % (addr & 0xFF, c, c ^ 0xFF)
     else:
-        raise SystemExit('encode-ir: --payload, --pronto oder --addr/--cmd angeben')
+        raise SystemExit('encode-ir: specify --payload, --pronto or --addr/--cmd')
 
     if args.dump:
         cfg = HarmonyConfig(args.dump)
         tpl = protocol_template(cfg, args.protocol)
-        print('Vorlage Protokoll %d: Präfix=%s Payload=%dB Trailer=%s (%d Codes, kinds=%s%s)'
+        print('Template protocol %d: prefix=%s payload=%dB trailer=%s (%d codes, kinds=%s%s)'
               % (args.protocol, tpl['prefix'], tpl['payload_len'], tpl['trailer'],
-                 tpl['n_codes'], tpl['kinds'], ', EXPERIMENTELL' if tpl['experimental'] else ''))
+                 tpl['n_codes'], tpl['kinds'], ', EXPERIMENTAL' if tpl['experimental'] else ''))
         code = build_code(args.protocol, payload_hex, tpl)
     else:
-        # Ohne Dump: bekannte Protokolle hardcoded (Samsung/Generic)
+        # Without dump: known protocols hardcoded (Samsung/Generic)
         if args.protocol == 0:
             tpl = {'prefix': '0000E80303000100', 'payload_len': 4, 'trailer': '00',
                    'kinds': {'samsung32'}, 'n_codes': 0, 'experimental': False}
@@ -606,19 +606,19 @@ def cmd_encode_ir(args):
             tpl = {'prefix': '0100F40103010000', 'payload_len': 3, 'trailer': '010100',
                    'kinds': {'nec24'}, 'n_codes': 0, 'experimental': False}
         else:
-            raise SystemExit('Protokoll %d ohne --dump nicht bekannt, Vorlage nötig' % args.protocol)
+            raise SystemExit('Protocol %d not known without --dump, template required' % args.protocol)
         code = build_code(args.protocol, payload_hex, tpl)
-    # Gegenprobe: existiert der Code schon im Dump?
+    # Cross-check: does the code already exist in the dump?
     note = ''
     if args.dump:
         cfg2 = HarmonyConfig(args.dump)
         existing = [c for c in cfg2.commands() if c['code'] == code]
-        note = ' (ACHTUNG: identischer Code existiert bereits: %s)' % [c['name'] for c in existing] if existing else ''
+        note = ' (WARNING: identical code already exists: %s)' % [c['name'] for c in existing] if existing else ''
     print('Code (Protokoll %d): 0x%s%s' % (args.protocol, code, note))
     if args.out:
         with open(args.out, 'w') as f:
             f.write('0x%s\n' % code)
-        print('geschrieben: %s' % args.out)
+        print('written: %s' % args.out)
 
 def cmd_validate(args):
     report = {'file': args.file, 'checks': []}
@@ -628,11 +628,11 @@ def cmd_validate(args):
     try:
         cfg = HarmonyConfig(args.file)
     except Exception as e:
-        print('  [FAIL] ZIP öffnen: %s' % e)
+        print('  [FAIL] ZIP open: %s' % e)
         return 1
-    check('ZIP CRC32 (alle Einträge)', True, '%d Einträge' % len(cfg.names))
+    check('ZIP CRC32 (all entries)', True, '%d entries' % len(cfg.names))
     chain = cfg.protocol_cache_hash()
-    check('IrProto-Hash-Kette', chain['consistent'], json.dumps(chain))
+    check('IrProto hash chain', chain['consistent'], json.dumps(chain))
     # XML wellformed?
     for name, xml in (('UserConfiguration.xml', cfg.user_xml), ('ActionLists.xml', cfg.actions_xml)):
         try:
@@ -641,7 +641,7 @@ def cmd_validate(args):
         except ET.ParseError as e:
             check('XML wellformed: %s' % name, False, str(e))
     # Codes
-    # Raw-SsIr-Codes (Protocol -1, 0xFFFFxx00): Index muss in SsIr.bin existieren.
+    # Raw SsIr codes (Protocol -1, 0xFFFFxx00): index must exist in SsIr.bin.
     ssir_count = None
     try:
         blob = cfg.zf.read('userconfig/SsIr.bin')
@@ -658,7 +658,7 @@ def cmd_validate(args):
                 n_raw += 1
                 if ssir_count is None or d['ssir_index'] >= ssir_count:
                     bad.append((c['name'],
-                                'raw index %d fehlt (SsIr-Count %s)' % (d['ssir_index'], ssir_count)))
+                                'raw index %d missing (SsIr-Count %s)' % (d['ssir_index'], ssir_count)))
                 continue
             if d['ir'].get('inv_ok') is False:
                 bad.append((c['name'], 'inv_ok=false'))
@@ -667,17 +667,17 @@ def cmd_validate(args):
         except ValueError as e:
             bad.append((c['name'], str(e)))
     n_all = len(cfg.commands())
-    label = 'IR-Codes (%d' % n_all + (', davon %d raw SsIr' % n_raw if n_raw else '') + ')'
-    check(label, not bad, str(bad[:5]) if bad else 'alle strukturell valide')
+    label = 'IR codes (%d' % n_all + (', of which %d raw SsIr' % n_raw if n_raw else '') + ')'
+    check(label, not bad, str(bad[:5]) if bad else 'all structurally valid')
     ok = all(c['ok'] for c in report['checks'])
-    print('GESAMT:', 'PASS' if ok else 'FAIL')
+    print('TOTAL:', 'PASS' if ok else 'FAIL')
     if args.out:
         with open(args.out, 'w') as f:
             json.dump(report, f, indent=2)
     return 0 if ok else 1
 
 def cmd_inject_device(args):
-    """Neues Testgerät in eine KOPIE injizieren. Output = neue ZIP-Datei."""
+    """Inject a new test device into a COPY. Output = new ZIP file."""
     with open(args.device_json) as f:
         spec = json.load(f)
     cfg = HarmonyConfig(args.dump)
@@ -687,26 +687,26 @@ def cmd_inject_device(args):
     model = spec.get('model', 'TestModel')
     dtype = spec.get('type', 'Television')
     label = spec.get('label', spec['name'])
-    commands = spec['commands']  # [{name, protocol, code}], Codes via encode-ir erzeugt
+    commands = spec['commands']  # [{name, protocol, code}], codes generated via encode-ir
 
-    # Vorlagen pro Protokoll aus dem Dump (für Buttons/ActionLists)
-    # Konvention im Dump: EIN Protokoll pro Gerät (1 Commands-Sektion = 1 Protokoll),
-    # ActionId/ActionList-Suffix immer _Hold, Modifier immer Hold.
+    # Templates per protocol from the dump (for buttons/ActionLists)
+    # Convention in the dump: ONE protocol per device (1 commands section = 1 protocol),
+    # ActionId/ActionList suffix always _Hold, modifier always Hold.
     protos = sorted(set(c['protocol'] for c in commands))
     if len(protos) > 1:
-        raise SystemExit('inject-device: mehrere Protokolle %s, Konvention im Dump ist '
-                         'ein Protokoll pro Gerät; bitte pro Gerät injizieren' % protos)
-    # Für Kaseikyo (proto 2) haben wir kein Template im Dump, hardcoded
+        raise SystemExit('inject-device: multiple protocols %s, convention in the dump is '
+                         'one protocol per device; please inject per device' % protos)
+    # For Kaseikyo (proto 2) we have no template in the dump, hardcoded
     if protos[0] == 2:
-        # Kaseikyo: 6 bytes payload, kein Trailer, Präfix ist protokollabhängig
-        # Wir verwenden ein generisches Präfix für Kaseikyo
+        # Kaseikyo: 6 bytes payload, no trailer, prefix is protocol-dependent
+        # We use a generic prefix for Kaseikyo
         tpl = {'prefix': '0200E80303000100', 'payload_len': 6, 'trailer': '',
                'kinds': {'kaseikyo'}, 'n_codes': 0, 'experimental': True}
     else:
         tpls = {p: protocol_template(cfg, p) for p in protos}
         tpl = tpls[protos[0]]
 
-    # --- Device-Block ---
+    # --- Device block ---
     btn_xml = []
     for i, c in enumerate(commands):
         btn_xml.append('<Button><Label>%s</Label><Position>%d</Position>'
@@ -717,15 +717,15 @@ def cmd_inject_device(args):
                   '<ControlGroup name="Misc">%s</ControlGroup></Presentation>'
                   % (dev_id, dtype, mfr, model, label, ''.join(btn_xml)))
 
-    # --- Commands-Gruppe (Properties aus Vorlage-Gruppe ableiten) ---
-    # PressPreSilence aus Code-Bytes 2-3 des ersten Commands dieses Protokolls
+    # --- Commands group (derive properties from template group) ---
+    # PressPreSilence from code bytes 2-3 of the first command of this protocol
     cmd_xml = []
     presil = {}
     for c in commands:
         b = bytes.fromhex(c['code'])
-        # Für Kaseikyo: Code ist nur 6 bytes payload, kein Präfix
+        # For Kaseikyo: code is only 6 bytes payload, no prefix
         if c['protocol'] == 2:
-            presil[c['protocol']] = 0  # Default für Kaseikyo
+            presil[c['protocol']] = 0  # Default for Kaseikyo
         else:
             presil[c['protocol']] = struct.unpack('<H', b[2:4])[0]
     props_xml = ('<Property name="PressPreSilence">%d</Property>'
@@ -737,7 +737,7 @@ def cmd_inject_device(args):
                        '<Code>0x%s</Code></Data></Command>' % (c['name'], c['protocol'], c['code']))
     commands_xml = '<Commands><Properties>%s</Properties>%s</Commands>' % (props_xml, ''.join(cmd_xml))
 
-    # --- ActionLists (Konvention: Name <dev>_<cmd>_Hold, Modifier Hold) ---
+    # --- ActionLists (convention: name <dev>_<cmd>_Hold, modifier Hold) ---
     al_xml = []
     for c in commands:
         al_xml.append('<ActionList name="%s_%s_Hold"><Action><Target>Device</Target>'
@@ -748,24 +748,24 @@ def cmd_inject_device(args):
                       '</Operation></Action></ActionList>'
                       % (dev_id, c['name'], dev_id, c['name']))
 
-    # --- Insertion (String-Surgery) ---
-    # Schema im Dump: <Device>…<Presentation>…<States>?…<Commands>…</Commands></Device>
-    # (Commands NESTED im Device-Block!). Neues Device+Commands als EINHEIT nach dem
-    # letzten </Device>, vor dem ersten <Activity>. States werden weggelassen (optional;
-    # das Testgerät hat keine PowerOff/PowerOn-Kommandos für DiscreteActions).
+    # --- Insertion (string surgery) ---
+    # Schema in the dump: <Device>…<Presentation>…<States>?…<Commands>…</Commands></Device>
+    # (commands NESTED inside the device block!). New device+commands as ONE UNIT after the
+    # last </Device>, before the first <Activity>. States are omitted (optional;
+    # the test device has no PowerOff/PowerOn commands for DiscreteActions).
     user_xml = cfg.user_xml
     anchor = user_xml.rfind('</Device>')
-    assert anchor > 0, '</Device>-Anker nicht gefunden'
+    assert anchor > 0, '</Device> anchor not found'
     insert_at = anchor + len('</Device>')
     user_xml = user_xml[:insert_at] + device_xml + commands_xml + '</Device>' + user_xml[insert_at:]
 
     actions_xml = cfg.actions_xml
     anchor = actions_xml.rfind('</ActionList>')
-    assert anchor > 0, '</ActionList>-Anker nicht gefunden'
+    assert anchor > 0, '</ActionList> anchor not found'
     insert_at = anchor + len('</ActionList>')
     actions_xml = actions_xml[:insert_at] + ''.join(al_xml) + actions_xml[insert_at:]
 
-    # --- ZIP neu packen (alle Einträge kopieren, 2 XMLs ersetzen) ---
+    # --- Repack ZIP (copy all entries, replace 2 XMLs) ---
     out_path = args.out
     with zipfile.ZipFile(out_path, 'w', zipfile.ZIP_DEFLATED) as zout:
         for item in cfg.zf.infolist():
@@ -776,16 +776,16 @@ def cmd_inject_device(args):
                 data = actions_xml.encode('utf-8')
             zout.writestr(item, data)
 
-    # --- Validierung der Ausgabe ---
-    print('Injiziert: Gerät %s (%s %s) mit %d Kommandos → %s'
+    # --- Validation of the output ---
+    print('Injected: device %s (%s %s) with %d commands -> %s'
           % (dev_id, mfr, model, len(commands), out_path))
     cfg2 = HarmonyConfig(out_path)
     want = set((c['name'], c['code'].upper()) for c in commands)
     new_cmds = [c for c in cfg2.commands() if (c['name'], c['code'].upper()) in want]
-    print('Verifikation: %d Kommandos im neuen ZIP, ActionLists: %d (vorher %d)'
+    print('Verification: %d commands in the new ZIP, ActionLists: %d (before %d)'
           % (len(new_cmds), len(cfg2.action_lists()), len(cfg.action_lists())))
     chain = cfg2.protocol_cache_hash()
-    print('Hash-Kette intakt:', chain['consistent'])
+    print('Hash chain intact:', chain['consistent'])
     for c in new_cmds:
         d = decode_code(c['code'])
         print('  %s: proto=%d %s inv_ok=%s' % (c['name'], c['protocol'],
@@ -794,7 +794,7 @@ def cmd_inject_device(args):
         ET.fromstring(cfg2.user_xml); ET.fromstring(cfg2.actions_xml)
         print('XML wellformed: OK')
     except ET.ParseError as e:
-        print('XML-FEHLER:', e)
+        print('XML ERROR:', e)
         return 1
     if getattr(args, 'ezhex', False):
         ez_path = out_path + '.EZHex'
@@ -802,12 +802,12 @@ def cmd_inject_device(args):
             zip_bytes = f.read()
         write_ezhex(zip_bytes, ez_path, ref_ezhex=getattr(args, 'ri_from', None))
         hdr, zb2, _ = read_ezhex(ez_path)
-        print('.EZHex geschrieben: %s (Header %d B, ZIP %d B, Read-back %s)'
-              % (ez_path, len(hdr), len(zb2), 'OK' if zb2 == zip_bytes else 'FEHLER'))
+        print('.EZHex written: %s (Header %d B, ZIP %d B, Read-back %s)'
+              % (ez_path, len(hdr), len(zb2), 'OK' if zb2 == zip_bytes else 'ERROR'))
     return 0
 
 def cmd_to_ezhex(args):
-    """ZIP/.bin/.ezhex → .EZHex: Header-Template + BINARYDATASIZE + XOR-CHECKSUM neu bauen."""
+    """ZIP/.bin/.ezhex -> .EZHex: rebuild header template + BINARYDATASIZE + XOR checksum."""
     with open(args.infile, 'rb') as f:
         data = f.read()
     if data.startswith(b'PK'):
@@ -815,17 +815,17 @@ def cmd_to_ezhex(args):
     elif data.startswith(b'<?xml'):
         _, zip_bytes, ri = read_ezhex(args.infile)
     else:
-        raise SystemExit('to-ezhex: weder ZIP noch .EZHex (Magic fehlt): %s' % args.infile)
+        raise SystemExit('to-ezhex: neither ZIP nor .EZHex (magic missing): %s' % args.infile)
     out = args.out or (os.path.splitext(args.infile)[0] + '.EZHex')
     write_ezhex(zip_bytes, out, ri=ri, ref_ezhex=args.ri_from)
     hdr, zb2, _ = read_ezhex(out)
     ok = zb2 == zip_bytes
-    print('geschrieben: %s (Header %d B + ZIP %d B, RI=%s)' % (out, len(hdr), len(zb2), ri or RI_DEFAULTS))
-    print('Read-back-Verifikation: %s' % ('OK (Größe+Checksumme)' if ok else 'FEHLER'))
+    print('written: %s (Header %d B + ZIP %d B, RI=%s)' % (out, len(hdr), len(zb2), ri or RI_DEFAULTS))
+    print('Read-back verification: %s' % ('OK (size+checksum)' if ok else 'ERROR'))
     return 0 if ok else 1
 
 def cmd_convert_flipper(args):
-    """Flipper .ir → Harmony-Codes (Samsung32 parsed/raw; NEC parsed → proto-1-struktur)."""
+    """Flipper .ir -> Harmony codes (Samsung32 parsed/raw; NEC parsed -> proto-1 structure)."""
     entries = parse_flipper_ir(args.file)
     cfg = HarmonyConfig(args.dump) if args.dump else None
     tpl = None
@@ -855,12 +855,12 @@ def cmd_convert_flipper(args):
                 addr = _le32(e.get('address')) & 0xFF
                 cmd = _le32(e.get('command')) & 0xFF
                 payload = bytes([addr, cmd, cmd ^ 0xFF])
-                note = ('parsed NEC addr=%02X cmd=%02X (proto-1-strukturell, '
-                        'nicht am Dump verifiziert)') % (addr, cmd)
+                note = ('parsed NEC addr=%02X cmd=%02X (proto-1 structural, '
+                        'not verified against the dump)') % (addr, cmd)
             else:
-                note = 'übersprungen (type=%s protocol=%s)' % (typ, proto)
+                note = 'skipped (type=%s protocol=%s)' % (typ, proto)
         except ValueError as ex:
-            note = 'FEHLER: %s' % ex
+            note = 'ERROR: %s' % ex
         row = {'button': e['name'], 'note': note}
         if payload is not None:
             row['payload'] = payload.hex().upper()
@@ -873,7 +873,7 @@ def cmd_convert_flipper(args):
     if args.out:
         with open(args.out, 'w') as f:
             json.dump(rows, f, indent=2, ensure_ascii=False)
-        print('geschrieben: %s' % args.out, file=sys.stderr)
+        print('written: %s' % args.out, file=sys.stderr)
 
 # ---------------------------------------------------------------------------
 def main():
@@ -881,54 +881,54 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
 
-    p = sub.add_parser('inspect', help='Config-ZIP parsen → JSON')
+    p = sub.add_parser('inspect', help='Parse config ZIP -> JSON')
     p.add_argument('dump')
     p.add_argument('--out')
     p.set_defaults(fn=cmd_inspect)
 
-    p = sub.add_parser('extract-ir', help='IR-Codes dekodieren')
+    p = sub.add_parser('extract-ir', help='Decode IR codes')
     p.add_argument('dump')
     p.add_argument('--command')
     p.add_argument('--device')
     p.add_argument('--out')
     p.set_defaults(fn=cmd_extract_ir)
 
-    p = sub.add_parser('encode-ir', help='Harmony-Code aus IR-Parametern bauen')
+    p = sub.add_parser('encode-ir', help='Build Harmony code from IR parameters')
     p.add_argument('--protocol', type=int, required=True)
-    p.add_argument('--payload', help='Payload-Hex (z. B. E0E040BF)')
-    p.add_argument('--addr', help='Adresse (Hex)')
-    p.add_argument('--cmd', help='Kommando (Hex)')
-    p.add_argument('--pronto', help='Pronto-Hex (Flipper .ir Raw-Zeile)')
-    p.add_argument('--dump', help='Vorlage: Präfix/Trailer aus diesem Dump ableiten')
+    p.add_argument('--payload', help='Payload hex (e.g. E0E040BF)')
+    p.add_argument('--addr', help='Address (hex)')
+    p.add_argument('--cmd', help='Command (hex)')
+    p.add_argument('--pronto', help='Pronto hex (Flipper .ir raw line)')
+    p.add_argument('--dump', help='Template: derive prefix/trailer from this dump')
     p.add_argument('--out')
     p.set_defaults(fn=cmd_encode_ir)
 
-    p = sub.add_parser('inject-device', help='Testgerät in Kopie injizieren')
+    p = sub.add_parser('inject-device', help='Inject test device into a copy')
     p.add_argument('dump')
     p.add_argument('--device-json', required=True)
     p.add_argument('--out', required=True)
     p.add_argument('--ezhex', action='store_true',
-                   help='Zusätzlich <out>.EZHex schreiben (geräte-taugliches Format)')
-    p.add_argument('--ri-from', help='RI-Werte für .EZHex aus dieser .ezhex übernehmen')
+                   help='Additionally write <out>.EZHex (device-ready format)')
+    p.add_argument('--ri-from', help='Take RI values for .EZHex from this .ezhex')
     p.set_defaults(fn=cmd_inject_device)
 
-    p = sub.add_parser('validate', help='Struktur+Checksummen validieren')
+    p = sub.add_parser('validate', help='Validate structure+checksums')
     p.add_argument('file')
     p.add_argument('--out')
     p.set_defaults(fn=cmd_validate)
 
-    p = sub.add_parser('to-ezhex', help='ZIP/.bin → .EZHex (Header+Checksummen neu)')
+    p = sub.add_parser('to-ezhex', help='ZIP/.bin -> .EZHex (header+checksums rebuilt)')
     p.add_argument('infile')
     p.add_argument('-o', '--out')
-    p.add_argument('--ri-from', help='RI-Werte (protocol/skin/flash/board/fw_type) aus dieser .ezhex übernehmen')
+    p.add_argument('--ri-from', help='Take RI values (protocol/skin/flash/board/fw_type) from this .ezhex')
     p.set_defaults(fn=cmd_to_ezhex)
 
-    p = sub.add_parser('convert-flipper', help='Flipper .ir → Harmony-Codes')
+    p = sub.add_parser('convert-flipper', help='Flipper .ir -> Harmony codes')
     p.add_argument('file')
-    p.add_argument('--button', help='nur dieses Button-Label konvertieren')
+    p.add_argument('--button', help='convert only this button label')
     p.add_argument('--protocol', type=int, default=0,
-                   help='Ziel-Protokoll (0=Samsung, 1=Generic/NEC-struktur; Default 0)')
-    p.add_argument('--dump', help='Vorlage ableiten + Abgleich gegen existierende Codes')
+                   help='Target protocol (0=Samsung, 1=Generic/NEC structure; default 0)')
+    p.add_argument('--dump', help='Derive template + cross-check against existing codes')
     p.add_argument('--out')
     p.set_defaults(fn=cmd_convert_flipper)
 

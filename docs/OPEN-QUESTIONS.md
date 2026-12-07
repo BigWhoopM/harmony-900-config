@@ -1,173 +1,173 @@
-# Offene Fragen & Limitierungen
+# Open Questions & Limitations
 
-Projekt: Harmony 900 Reverse Engineering
-Stand: 2026-12-07
+Project: Harmony 900 Reverse Engineering
+As of: 2026-12-07
 
 ---
 
-## 1. Regionen 03+ nicht gedumpt
+## 1. Regions 03+ Not Dumped
 
-Status: Unvollständig
-Beschreibung: Die Harmony 900 antwortet seit ~11:24 nicht mehr auf Regions-Kommandos (0x47/0x6f). Regionen 00, 01 und 02 wurden erfolgreich gedumpt, aber die weiteren Regionen (03, 04, 0c, 0e, 10, 12, 14, 16) fehlen.
+Status: Incomplete
+Description: The Harmony 900 has not responded to region commands (0x47/0x6f) since ~11:24. Regions 00, 01, and 02 were dumped successfully, but the remaining regions (03, 04, 0c, 0e, 10, 12, 14, 16) are missing.
 
-Ursache:
-- Gerät geht möglicherweise in Deep-Sleep
-- HID-Kommandos werden ignoriert
-- USBNET-Verbindung instabil
+Cause:
+- Device may be going into deep sleep
+- HID commands are being ignored
+- USBNET connection unstable
 
-Impact: Minimal. Die Konfiguration ist vollständig aus Region 01 + EZHex-Header rekonstruierbar. Die fehlenden Regionen enthalten wahrscheinlich nur Firmware-Daten, die für das Offline-Tooling nicht erforderlich sind.
+Impact: Minimal. The configuration can be fully reconstructed from Region 01 + EZHex header. The missing regions likely contain only firmware data not required for the offline tooling.
 
-Workaround: Bei wachem Gerät können die Regionen nachgedumpt werden mit:
+Workaround: With a responsive device, the regions can be re-dumped with:
 ```bash
 python3 tools/region_watcher.py
 ```
 
 ---
 
-## 2. Flash-Anleitung ungetestet
+## 2. Flash Instructions Unverified
 
-Status: Nicht auf Hardware verifiziert
-Beschreibung: Die Anleitung zum Flashen einer modifizierten Config (`concordance -C`) wurde nicht auf der Hardware getestet, da dies ein Hardware-Write wäre und die Sicherheitsregeln explizit Verbote vorsehen.
+Status: Not verified on hardware
+Description: The instructions for flashing a modified config (`concordance -C`) have not been tested on hardware, since that would be a hardware write and the safety rules explicitly prohibit it.
 
-Impact: Unbekannt. Ob das Gerät modifizierte Configs tatsächlich annimmt, ist offen.
+Impact: Unknown. Whether the device actually accepts modified configs is open.
 
-Validierung auf Dateiebene:
-- ZIP-CRC32 für alle Einträge korrekt
-- EZHex-Checksumme (XOR-0x69) korrekt
-- IrProto.bin CRC32-Kette intakt
-- XML-Wellformedness
-- IR-Code-Struktur validiert
-- Header-Template byte-identisch zum Original
+File-level validation:
+- ZIP-CRC32 correct for all entries
+- EZHex checksum (XOR-0x69) correct
+- IrProto.bin CRC32 chain intact
+- XML well-formedness
+- IR code structure validated
+- Header template byte-identical to original
 
-Empfehlung: Vor dem Flashen unbedingt ein frisches Backup erstellen und mit dem gesicherten Dump vergleichen.
-
----
-
-## 3. Checksummen-Algorithmus für platformconfig
-
-Status: Teilweise verstanden
-Beschreibung: Die Checksummen für einige `platformconfig/`-Dateien (z.B. `XmlUserRfSetting.xml.crc`) wurden nicht vollständig verstanden.
-
-Bekannte Algorithmen:
-- ZIP-CRC32 für alle 45 Einträge
-- EZHex-Checksumme: XOR-0x69 über ZIP-Bytes
-- IrProto.bin CRC32-Kette: `0x1DEF313C` = ProtocolCacheHash
-- CRC-8 Poly 0x21 für `XmlUserRfSetting.xml` und `help.db`
-
-Unbekannte Algorithmen:
-- `XmlUserRfSetting.xml.backup.crc` (erwartet: `f3`, keine Übereinstimmung mit Kandidaten)
-- `help.db.backup.crc` (erwartet: `ad68e236`, keine Übereinstimmung)
-
-Hypothesen:
-- Könnte eine einfache Summe oder CRC8 mit anderem Polynom sein
-- Könnte eine kryptographische Hash-Funktion sein (für ein eingebettetes System unwahrscheinlich)
-
-Impact: Minimal. Diese Dateien sind nicht kritisch für das Tooling.
+Recommendation: Before flashing, definitely create a fresh backup and compare it with the saved dump.
 
 ---
 
-## 4. IR-Code Bytes [4:7] + Trailer-Semantik
+## 3. Checksum Algorithm for platformconfig
 
-Status: Nur teilweise verstanden
-Beschreibung: Die IR-Codes in `UserConfiguration.xml` haben eine spezifische Struktur:
+Status: Partially understood
+Description: The checksums for some `platformconfig/` files (e.g. `XmlUserRfSetting.xml.crc`) have not been fully understood.
+
+Known algorithms:
+- ZIP-CRC32 for all 45 entries
+- EZHex checksum: XOR-0x69 over ZIP bytes
+- IrProto.bin CRC32 chain: `0x1DEF313C` = ProtocolCacheHash
+- CRC-8 poly 0x21 for `XmlUserRfSetting.xml` and `help.db`
+
+Unknown algorithms:
+- `XmlUserRfSetting.xml.backup.crc` (expected: `f3`, no match with candidates)
+- `help.db.backup.crc` (expected: `ad68e236`, no match)
+
+Hypotheses:
+- Could be a simple sum or CRC8 with a different polynomial
+- Could be a cryptographic hash function (unlikely for an embedded system)
+
+Impact: Minimal. These files are not critical for the tooling.
+
+---
+
+## 4. IR Code Bytes [4:7] + Trailer Semantics
+
+Status: Only partially understood
+Description: The IR codes in `UserConfiguration.xml` have a specific structure:
 ```
 [proto][00][PreSilence LE16][03][b5][b6][00][payload][trailer]
 ```
 
-Die Bytes [4:7] (`03 b5 b6`) und der Trailer (`00`) wurden nur für zwei Protokolle analysiert:
-- Protokoll 0: Samsung32 (73 Codes)
-- Protokoll 1: "AAA Generic SERVEFTP" (52 Codes)
+The bytes [4:7] (`03 b5 b6`) and the trailer (`00`) have only been analyzed for two protocols:
+- Protocol 0: Samsung32 (73 codes)
+- Protocol 1: "AAA Generic SERVEFTP" (52 codes)
 
-Frage: Halten diese Invarianten für alle Protokolle? Oder gibt es Protokolle mit unterschiedlichen Header-Strukturen?
+Question: Do these invariants hold for all protocols? Or are there protocols with different header structures?
 
-Impact: Minimal. Für die beiden im Dump vorhandenen Protokolle funktioniert das Encoding/Decoding.
-
----
-
-## 5. Button-Layout (Positionen X/Y)
-
-Status: Unvollständig
-Beschreibung: Das Button-Layout wurde aus `UserConfiguration.xml` extrahiert, aber die Positionen (X/Y-Koordinaten) sind nicht explizit vorhanden, nur die Index-Order.
-
-Gefunden:
-- 61 Buttons mit Label und ActionId
-- 70 Position-Elemente (aber nur Index-Order, keine X/Y-Werte)
-
-Frage: Wo sind die tatsächlichen X/Y-Positionen gespeichert? Möglicherweise in den PNG-Icons oder in einer separaten Struktur.
-
-Impact: Minimal. Für das Tooling sind die Button-Labels und ActionIds ausreichend.
+Impact: Minimal. For the two protocols present in the dump, encoding/decoding works.
 
 ---
 
-## 6. On-Air-Format von Protokoll 1
+## 5. Button Layout (X/Y Positions)
 
-Status: Nicht verifiziert
-Beschreibung: Protokoll 1 ("AAA Generic SERVEFTP") wurde strukturell dekodiert (NEC-artig: addr/cmd/~addr/~cmd), aber das On-Air-Format wurde nicht mit einem Messgerät oder Flipper am Gerät verifiziert.
+Status: Incomplete
+Description: The button layout was extracted from `UserConfiguration.xml`, but the positions (X/Y coordinates) are not explicitly present, only the index order.
 
-Auffälligkeit: Addr `0xFF` ist für NEC untypisch (üblich: `0x04` oder ähnlich).
+Found:
+- 61 buttons with label and ActionId
+- 70 position elements (but only index order, no X/Y values)
 
-Impact: Minimal. Die Codes sind strukturell konsistent und funktionieren im Tooling.
+Question: Where are the actual X/Y positions stored? Possibly in the PNG icons or in a separate structure.
 
----
-
-## 7. IrProto.bin Timing-DB-Struktur
-
-Status: Teilweise verstanden
-Beschreibung: `IrProto.bin` (134 Bytes) enthält eine Timing-Datenbank für IR-Protokolle. Die Struktur wurde teilweise identifiziert, aber das exakte Feldlayout ist noch nicht vollständig verstanden.
-
-Bekannt:
-- CRC32-Checksumme: `0x1DEF313C` = ProtocolCacheHash
-- Protokoll-Einträge identifiziert (Samsung32, Generic)
-
-Unbekannt:
-- Exaktes Feldlayout für neue Protokolle
-- Wie man ein neues Protokoll zu IrProto.bin hinzufügen kann
-
-Impact: Minimal. Für die beiden vorhandenen Protokolle funktioniert das Tooling.
+Impact: Minimal. For the tooling, the button labels and ActionIds are sufficient.
 
 ---
 
-## 8. Neues IR-Protokoll hinzufügen
+## 6. On-Air Format of Protocol 1
 
-Status: Nicht implementiert
-Beschreibung: Das Tooling unterstützt nur die beiden im Dump vorhandenen Protokolle (Samsung32, NEC-artig). Ein neues IR-Protokoll (das weder Samsung32 noch NEC-artig ist) würde einen IrProto.bin-Eintrag erfordern.
+Status: Not verified
+Description: Protocol 1 ("AAA Generic SERVEFTP") has been structurally decoded (NEC-like: addr/cmd/~addr/~cmd), but the on-air format has not been verified with a measurement device or Flipper on the device.
 
-Frage: Wie kann ein neues Protokoll zu IrProto.bin hinzugefügt werden?
+Notable: Addr `0xFF` is atypical for NEC (usual: `0x04` or similar).
 
-Impact: Erheblich für die Erweiterbarkeit, aber für die meisten gängigen IR-Protokolle (NEC, RC5, Sony SIRC, etc.) gibt es bereits Flipper-IRDB-Konvertierungen.
-
----
-
-## 9. Geräte-seitige Annahme modifizierter Configs
-
-Status: Ungetestet
-Beschreibung: Ob das Gerät tatsächlich modifizierte Configs annimmt und korrekt funktioniert, wurde nicht getestet (würde Hardware-Write erfordern).
-
-Frage: Gibt es Einschränkungen oder Besonderheiten bei der Annahme modifizierter Configs?
-
-Impact: Unbekannt, aber die Dateiebene-Validierung besteht alle Tests.
+Impact: Minimal. The codes are structurally consistent and work in the tooling.
 
 ---
 
-## 10. GUI für harmony_tool.py
+## 7. IrProto.bin Timing-DB Structure
 
-Status: Nicht implementiert
-Beschreibung: Das Tool ist nur als CLI verfügbar. Eine GUI (z.B. mit Tkinter oder Web-Frontend) würde die Bedienbarkeit verbessern.
+Status: Partially understood
+Description: `IrProto.bin` (134 bytes) contains a timing database for IR protocols. The structure has been partially identified, but the exact field layout is not yet fully understood.
 
-Impact: Kosmetisch. Das CLI funktioniert gut und ist dokumentiert.
+Known:
+- CRC32 checksum: `0x1DEF313C` = ProtocolCacheHash
+- Protocol entries identified (Samsung32, Generic)
 
----
+Unknown:
+- Exact field layout for new protocols
+- How to add a new protocol to IrProto.bin
 
-## Zusammenfassung
-
-| Kategorie | Status | Anzahl |
-|-----------|--------|--------|
-| Vollständig verstanden | Kernformat, Tooling, Tests | 7 |
-| Teilweise verstanden | Checksummen, IR-Codes, Button-Layout | 5 |
-| Nicht implementiert | Neues Protokoll, GUI, Hardware-Test | 3 |
-
-Fazit: Das Tooling ist funktionsfähig für die beiden im Dump vorhandenen Protokolle. Die offenen Fragen betreffen hauptsächlich Erweiterbarkeit und vollständiges Verständnis, blockieren aber die Kernfunktionalität nicht.
+Impact: Minimal. For the two existing protocols, the tooling works.
 
 ---
 
-*Ende der offenen Fragen, Stand 2026-12-07*
+## 8. Adding a New IR Protocol
+
+Status: Not implemented
+Description: The tooling supports only the two protocols present in the dump (Samsung32, NEC-like). A new IR protocol (one that is neither Samsung32 nor NEC-like) would require an IrProto.bin entry.
+
+Question: How can a new protocol be added to IrProto.bin?
+
+Impact: Significant for extensibility, but for most common IR protocols (NEC, RC5, Sony SIRC, etc.) there are already Flipper-IRDB conversions.
+
+---
+
+## 9. Device-Side Acceptance of Modified Configs
+
+Status: Unverified
+Description: Whether the device actually accepts modified configs and functions correctly has not been tested (would require a hardware write).
+
+Question: Are there restrictions or special considerations in accepting modified configs?
+
+Impact: Unknown, but the file-level validation passes all tests.
+
+---
+
+## 10. GUI for harmony_tool.py
+
+Status: Not implemented
+Description: The tool is only available as a CLI. A GUI (e.g. with Tkinter or a web frontend) would improve usability.
+
+Impact: Cosmetic. The CLI works well and is documented.
+
+---
+
+## Summary
+
+| Category | Status | Count |
+|----------|--------|-------|
+| Fully understood | Core format, tooling, tests | 7 |
+| Partially understood | Checksums, IR codes, button layout | 5 |
+| Not implemented | New protocol, GUI, hardware test | 3 |
+
+Conclusion: The tooling is functional for the two protocols present in the dump. The open questions mainly concern extensibility and complete understanding, but do not block the core functionality.
+
+---
+
+End of open questions, as of 2026-12-07

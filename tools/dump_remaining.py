@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Dump der verbleibenden Regionen (03, 04, 0c, 0e, 10) + Re-Verify 01/02.
+"""Dump of the remaining regions (03, 04, 0c, 0e, 10) + re-verify 01/02.
 
-STRIKT READ-ONLY: nutzt nur 0x6f (version), 0x47 (size), 0x48 (data), 0x49 (done).
-Saubere Session pro Region (size -> data -> DONE); bei Verbindungsfehlern
-Reconnect. Partielle Daten werden NICHT geschrieben (nur bei komplettem
-Treffer), damit kein korrupter Halbdump entsteht. Manifest wird inkrementell
-geschrieben. Alte Dumps mit abweichender Groesse -> .prev-Sicherung.
+STRICTLY READ-ONLY: uses only 0x6f (version), 0x47 (size), 0x48 (data), 0x49 (done).
+Clean session per region (size -> data -> DONE); on connection errors
+reconnect. Partial data is NOT written (only on a complete
+hit), so no corrupt half-dump is created. The manifest is written
+incrementally. Old dumps with differing size -> .prev backup.
 """
 import sys, os, json, time, shutil
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -70,17 +70,17 @@ def dump_region(net, rid, m):
         e['xor_0x69'] = xor_chk(dd)
         e['head_hex'] = dd[:16].hex()
         save_manifest(m)
-        print('  resumed (%d B on disk), schliesse Session' % size, flush=True)
+        print('  resumed (%d B on disk), closing session' % size, flush=True)
         try:
             parse(net.request(C_READ_DONE, bparam(bytes([rid]))))
         except Exception:
             pass
         return 'resumed'
-    # --- alte Datei mit abweichender Groesse sichern ---
+    # --- back up old file with differing size ---
     if os.path.exists(path) and os.path.getsize(path) != size:
         prev = path + '.prev%d' % os.path.getsize(path)
         shutil.copy2(path, prev)
-        print('  alte Datei (%d B) gesichert -> %s' % (os.path.getsize(path), os.path.basename(prev)), flush=True)
+        print('  old file (%d B) backed up -> %s' % (os.path.getsize(path), os.path.basename(prev)), flush=True)
     # --- data loop ---
     data = bytearray()
     ok = True
@@ -89,7 +89,7 @@ def dump_region(net, rid, m):
             n, ps = parse(net.request(C_READ_DATA, bparam(bytes([rid]))))
             pkt_len = be32(ps[2][1])
             if pkt_len == 0:
-                print('  zero-length chunk at %d (von %d)' % (len(data), size), flush=True)
+                print('  zero-length chunk at %d (of %d)' % (len(data), size), flush=True)
                 ok = False
                 break
             if len(ps[1][1]) < pkt_len:
@@ -105,7 +105,7 @@ def dump_region(net, rid, m):
         e['data_error'] = str(ex)
         ok = False
         print('  DATA ERROR: %s' % ex, flush=True)
-    # --- DONE (Session schliessen) ---
+    # --- DONE (close session) ---
     try:
         parse(net.request(C_READ_DONE, bparam(bytes([rid]))))
         e['done_ok'] = True
@@ -123,11 +123,11 @@ def dump_region(net, rid, m):
         print('  OK: %d bytes -> %s (xor=%02x)' % (len(data), path, xor_chk(data)), flush=True)
         save_manifest(m)
         return 'dumped'
-    # unvollständig: nicht schreiben, aber Status festhalten
+    # incomplete: do not write, but record status
     e['dumped'] = len(data)
     e['incomplete'] = True
     save_manifest(m)
-    print('  INCOMPLETE (%d von %d), nicht geschrieben' % (len(data), size), flush=True)
+    print('  INCOMPLETE (%d of %d), not written' % (len(data), size), flush=True)
     return 'incomplete'
 
 
@@ -160,10 +160,10 @@ def main():
         if res is None:
             region_entry(m, rid)['error'] = 'all attempts failed'
         save_manifest(m)
-    # --- Size-Recheck Region 01 (nur Query, kein Re-Dump) ---
+    # --- Size recheck region 01 (query only, no re-dump) ---
     try:
         n, ps = parse(net.request(C_READ_REGION, bparam(bytes([1]))))
-        print('region 01 size recheck: %d (Datei: %d)'
+        print('region 01 size recheck: %d (file: %d)'
               % (be32(ps[0][1]), os.path.getsize(os.path.join(OUT, 'region_01.bin'))), flush=True)
         try:
             parse(net.request(C_READ_DONE, bparam(bytes([1]))))

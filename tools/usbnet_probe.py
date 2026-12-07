@@ -38,7 +38,7 @@ def be32(b): return int.from_bytes(b, 'big')
 class USBNet:
     def __init__(self, host=HOST, port=PORT, timeout=15):
         self.timeout = timeout
-        self.msn = 0x1F  # inkrementiert pro Paket wie libconcord (erstes Senden -> 0x20)
+        self.msn = 0x1F  # incremented per packet like libconcord (first send -> 0x20)
         self.connect()
     def connect(self):
         self.s = socket.create_connection((HOST, PORT), timeout=self.timeout)
@@ -52,8 +52,8 @@ class USBNet:
     def send(self, cmd, params=b''):
         # matches CRemoteZ_USBNET::Write: with params -> [msn,cmd,0x80]+params;
         # without -> 4-byte packet [msn,cmd,0x80,0x00] (numparams=0 byte REQUIRED).
-        # MSN wird pro Paket hochgezählt, damit Antworten zwedeutig zuordenbar sind
-        # (vorher: alle Msns 0x20 -> Stale-Frames wurden falsch zugeordnet = Desync).
+        # MSN is incremented per packet so responses can be unambiguously matched
+        # (before: all Msns 0x20 -> stale frames were misassigned = desync).
         self.msn = (self.msn + 1) & 0xFF
         m = self.msn
         if params:
@@ -81,8 +81,8 @@ class USBNet:
         return data
     def raw_request(self, cmd, params=b'', attempts=6):
         """Send command; return the frame matching (msn, cmd), any status byte.
-        Unsolicited/stale frames (fremder msn oder cmd) werden verworfen ('drain').
-        Status != 0x01 wird zurueckgegeben, nicht als Fehler gewertet."""
+        Unsolicited/stale frames (foreign msn or cmd) are discarded ('drain').
+        Status != 0x01 is returned, not treated as an error."""
         last = None
         for attempt in range(attempts):
             try:
@@ -106,9 +106,9 @@ class USBNet:
         raise RuntimeError('0x%02x: no valid response after %d attempts (last: %s)'
                            % (cmd, attempts, last.hex() if last else None))
     def request(self, cmd, params=b'', attempts=8):
-        """Wie raw_request, aber Status 0x01 erzwungen; bei Status-Fehler
-        (z.B. 0x0B BAD_REGION) sofort werfen, Retries bringen bei
-        definitiven Statuscodes nichts."""
+        """Like raw_request, but enforces status 0x01; on status error
+        (e.g. 0x0B BAD_REGION) throw immediately, retries are useless for
+        definitive status codes."""
         frame = self.raw_request(cmd, params, attempts=attempts)
         if len(frame) >= 3 and frame[2] == 0x01:
             return frame

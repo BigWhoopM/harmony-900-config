@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Checksummen-Verifikation für das Harmony-900-Konfigurationsformat.
+"""Checksum verification for the Harmony-900 configuration format.
 
-Testet:
-  1. ZIP-CRC32 aller Einträge (Standard)
-  2. platformconfig/*.crc (1 Byte): Summe? XOR? CRC-8-Varianten?
-  3. IrProto.bin Hash (LE32 0x1DEF313C): CRC32/XOR/Summe über Teilstücke?
-  4. .version-Datei (Text)
+Tests:
+  1. ZIP-CRC32 of all entries (standard)
+  2. platformconfig/*.crc (1 byte): sum? XOR? CRC-8 variants?
+  3. IrProto.bin hash (LE32 0x1DEF313C): CRC32/XOR/sum over sub-parts?
+  4. .version file (text)
 
 Output: work/checksum_findings.json + stdout
 """
@@ -23,21 +23,21 @@ out = {}
 print('=== 1) ZIP-CRC32 ===')
 zf = zipfile.ZipFile(ZIP)
 bad = zf.testzip()
-print('testzip():', bad if bad else 'alle Einträge OK')
+print('testzip():', bad if bad else 'all entries OK')
 out['zip_ok'] = bad is None
 crcs = {}
 for info in zf.infolist():
     crcs[info.filename] = '%08x' % info.CRC
 out['zip_crc32'] = crcs
-print('Einträge:', len(crcs))
+print('Entries:', len(crcs))
 
 # ------------------------------------------------------------------
-# 2) platformconfig .crc (1 Byte)
+# 2) platformconfig .crc (1 byte)
 # ------------------------------------------------------------------
 print('\n=== 2) platformconfig .crc ===')
 pc = os.path.join(EXT, 'platformconfig')
 def crc8_variants(data):
-    """Variante: poly-8 mit/ohne init/xorout, MSB/LSB-first."""
+    """Variant: poly-8 with/without init/xorout, MSB/LSB-first."""
     res = {}
     for poly in (0x07, 0x31, 0x8C, 0x9B, 0x1D, 0x39, 0x2F, 0xA7):
         for init in (0x00, 0xFF):
@@ -67,7 +67,7 @@ for fn in sorted(os.listdir(pc)):
         with open(target, 'rb') as f:
             expect = f.read()
         if not os.path.exists(src):
-            print('  %s: Quelldatei %s fehlt!' % (fn, base))
+            print('  %s: source file %s missing!' % (fn, base))
             crc_findings[fn] = {'error': 'source missing'}
             continue
         with open(src, 'rb') as f:
@@ -90,18 +90,18 @@ for fn in sorted(os.listdir(pc)):
         match = [k for k, v in cands.items() if v == expect_b]
         crc_findings[fn] = {'expect': expect.hex(), 'src_len': len(data),
                             'matches': match, 'candidates': {k: '%02x' % v for k, v in cands.items()}}
-        print('  %s: expect=%s src=%dB matches=%s' % (fn, expect.hex(), len(data), match if match else 'KEINE'))
+        print('  %s: expect=%s src=%dB matches=%s' % (fn, expect.hex(), len(data), match if match else 'NONE'))
 
 out['platform_crc'] = crc_findings
 
 # ------------------------------------------------------------------
-# 3) IrProto.bin Hash
+# 3) IrProto.bin hash
 # ------------------------------------------------------------------
-print('\n=== 3) IrProto.bin Hash 0x1DEF313C ===')
+print('\n=== 3) IrProto.bin hash 0x1DEF313C ===')
 ip = open(os.path.join(EXT, 'userconfig', 'IrProto.bin'), 'rb').read()
 target = struct.unpack('<I', ip[0:4])[0]
 target_be = struct.unpack('>I', ip[0:4])[0]
-print('Hash (als LE32 gelesen): 0x%08X / (als Bytes: %s)' % (target, ip[:4].hex()))
+print('Hash (read as LE32): 0x%08X / (as bytes: %s)' % (target, ip[:4].hex()))
 cands = {}
 for name, data in [
     ('crc32(ip[4:])', zlib.crc32(ip[4:])),
@@ -114,20 +114,20 @@ for name, data in [
     cands[name] = '0x%08X' % (data & 0xFFFFFFFF)
     if (data & 0xFFFFFFFF) == target or (data & 0xFFFFFFFF) == target_be:
         print('  MATCH:', name)
-# XOR/Summe über alle Bytes
+# XOR/sum over all bytes
 xor_all = 0
 for b in ip: xor_all ^= b
 sum_all = sum(ip) & 0xFFFFFFFF
 cands['xor_all'] = '0x%08X' % xor_all
 cands['sum_all'] = '0x%08X' % sum_all
-print('  xor_all=0x%08X sum_all=0x%08X (Vergleich: 0x%08X)' % (xor_all, sum_all, target))
-# CRC32 über Teilstücke (vielleicht Hash über die 2 Protokoll-Einträge getrennt)
+print('  xor_all=0x%08X sum_all=0x%08X (compare: 0x%08X)' % (xor_all, sum_all, target))
+# CRC32 over sub-parts (maybe hash over the 2 protocol entries separately)
 out['irproto_hash'] = {'target_le': '0x%08X' % target, 'candidates': cands}
 
 # ------------------------------------------------------------------
 # 4) .version / .preinstall / .postinstall
 # ------------------------------------------------------------------
-print('\n=== 4) Meta-Dateien ===')
+print('\n=== 4) Meta files ===')
 for fn in ('.version', '.preinstall', '.postinstall'):
     p = os.path.join(EXT, fn)
     with open(p, 'rb') as f:
@@ -136,14 +136,14 @@ for fn in ('.version', '.preinstall', '.postinstall'):
 out['meta'] = {fn: open(os.path.join(EXT, fn), 'rb').read().hex() for fn in ('.version',)}
 
 # ------------------------------------------------------------------
-# 5) SsIr.bin Struktur (8 Bytes) im Vergleich zu IrProto.bin-Einträgen
+# 5) SsIr.bin structure (8 bytes) compared to IrProto.bin entries
 # ------------------------------------------------------------------
 print('\n=== 5) SsIr.bin ===')
 ss = open(os.path.join(EXT, 'userconfig', 'SsIr.bin'), 'rb').read()
 print('  SsIr.bin:', ss.hex())
-print('  IrProto.bin Anfang:', ip[:24].hex())
+print('  IrProto.bin start:', ip[:24].hex())
 out['ssir'] = ss.hex()
 
 with open(os.path.join(BASE, 'work', 'checksum_findings.json'), 'w') as f:
     json.dump(out, f, indent=2, default=str)
-print('\ngespeichert: work/checksum_findings.json')
+print('\nsaved: work/checksum_findings.json')

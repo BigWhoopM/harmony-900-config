@@ -1,99 +1,99 @@
-# Harmony 1100: Unterschiede zur 900 (Recherche 2026-12-07)
+# Harmony 1100: Differences to the 900 (Research 2026-12-07)
 
-Status: Desk-Recherche (Presse-Reviews, Logitech-Handbuch, libconcord-Quellcode).
-Noch kein Device-Dump: die 1100 war leer/lädt. Verifikation mit Dump offen
-(Checkliste unten).
+Status: Desk research (press reviews, Logitech manual, libconcord source code).
+No device dump yet: the 1100 was empty/charging. Verification with a dump is open
+(checklist below).
 
-Update (abends, gleicher Tag): Afterglow deckt die 1100 schon ab. Das Projekt
+Update (evening, same day): Afterglow already supports the 1100. The project
 [harmonic-afterglow/afterglow](https://github.com/harmonic-afterglow/afterglow)
-listet die 1100 als *experimental* (Configs lesen/importieren/bauen/schreiben,
-Auto-Backup vor jedem Write) und hat echte 1100-Arbeit im Repo:
+lists the 1100 as "experimental" (reading/importing/building/writing configs,
+auto-backup before every write) and has real 1100 work in the repo:
 `tests/test_harmony_1100.py`, `test_harmony_1100_variants.py`,
-`test_1100_activity_screens.py`; CHANGELOG-Einträge zu 1100 Remote-Assistant-
-Setting, 1100-Command-Reparaturen und Holds für Repeat-Codes. Ihre Doku
-`docs/harmony_pk/ezhex.md` dokumentiert dasselbe Containerformat (XOR-0x69,
-ZIP-Payload für 900/1000/1100). Morgen zuerst: 1100 mit Afterglow testen und
-gegen ihre 1100-Tests/Doku prüfen; Lücken lokal dokumentieren (Meldung nur
-nach Rücksprache, siehe Checkliste).
+`test_1100_activity_screens.py`; CHANGELOG entries about the 1100 Remote-Assistant
+setting, 1100 command repairs, and holds for repeat codes. Their documentation
+`docs/harmony_pk/ezhex.md` documents the same container format (XOR-0x69,
+ZIP payload for 900/1000/1100). Tomorrow first: test the 1100 with Afterglow and
+check against their 1100 tests/docs; document gaps locally (reporting only
+after consulting, see checklist).
 
-## Hardware/UX (Quellen: Engadget, The Gadgeteer, Nikktech, Logitech-Manual)
+## Hardware/UX (Sources: Engadget, The Gadgeteer, Nikktech, Logitech manual)
 
-- 3,5-Zoll-QVGA (320×240) resistiver Touchscreen. Der Großteil der Funktion
-  läuft über den Bildschirm: Numeric Entry, Transport-Control, Smart Buttons,
-  Activities, Favoriten, Geräte-Auswahl.
-- Nur 6 physische Buttons + 2 Rocker (Lauter/Leiser, Sender) + D-Pad/OK; keine
-  physischen Zifferntasten (Zifferneingabe = Onscreen-Keypad).
-- Power-Taste oben links; Rocker/Navigation rechts (rechtshandorientiert);
-  breiter als lang, gummierte Rückseite.
-- Bis 15 Geräte; optionaler RF Wireless Extender (bis 8 Komponenten außer
-  Sichtlinie).
-- Nutzer können Hintergründe/Screensaver (320×240) und eigene Button-Bilder
-  importieren; die Config könnte Zusatzdaten (Bilder) enthalten.
+- 3.5-inch QVGA (320x240) resistive touchscreen. Most functionality
+  runs over the screen: numeric entry, transport controls, smart buttons,
+  activities, favorites, device selection.
+- Only 6 physical buttons + 2 rockers (volume, channel) + D-pad/OK; no
+  physical number keys (number entry = on-screen keypad).
+- Power button top left; rockers/navigation right (right-handed oriented);
+  wider than tall, rubberized back.
+- Up to 15 devices; optional RF Wireless Extender (up to 8 components out of
+  line of sight).
+- Users can import backgrounds/screensavers (320x240) and their own button images;
+  the config might contain extra data (images).
 
-## libconcord (quellenverifiziert, src/concordance/libconcord)
+## libconcord (source-verified, src/concordance/libconcord)
 
-- Gleiche USB-PID wie die 900: `046d:c11f` (usb.ids: "Harmony 900/1100 Remote").
-- Transport: USBNET (IP über USB, DHCP/169.254.x). libconcord.cpp: erst
-  `FindRemote` (HID), dann Fallback `FindUsbLanRemote` → `CRemoteZ_USBNET`;
-  c11f via HID wird explizit abgelehnt ("that REALLY shouldn't even be
-  possible"). Anschließen identisch zur 900: Kabel → `tools/fb_net_setup.sh`
-  → `concordance -i`.
-- Arch-11-Struct (1100) == Arch-15-Struct (900): beide nullenbasiert,
-  `config_base = REGION_USER_CONFIG`, identischer Cookie-Hack; Container-/
-  Flash-Handling in libconcord identisch.
-- `SupportedModels.md`: 1100 unter Linux = "Working".
-- `remote_info.h`: Modell-Tabelle enthält "Harmony 1100" (MFG_HAR).
+- Same USB PID as the 900: `046d:c11f` (usb.ids: "Harmony 900/1100 Remote").
+- Transport: USBNET (IP over USB, DHCP/169.254.x). libconcord.cpp: first
+  `FindRemote` (HID), then fallback `FindUsbLanRemote` -> `CRemoteZ_USBNET`;
+  c11f via HID is explicitly rejected ("that REALLY shouldn't even be
+  possible"). Connecting is identical to the 900: cable -> `tools/fb_net_setup.sh`
+  -> `concordance -i`.
+- Arch-11 struct (1100) == Arch-15 struct (900): both zero-based,
+  `config_base = REGION_USER_CONFIG`, identical cookie hack; container/
+  flash handling in libconcord is identical.
+- `SupportedModels.md`: 1100 on Linux = "Working".
+- `remote_info.h`: model table contains "Harmony 1100" (MFG_HAR).
 
-## Zu erwartende Config-Unterschiede (Hypothesen, mit Dump prüfen)
+## Expected config differences (hypotheses, verify with dump)
 
-1. Touchscreen-Layout: 900er-Config hat ControlGroups mit physischen Buttons;
-   1100er braucht pro-Activity-Screen-Definitionen (Custom-Buttons,
-   Icon-Zuordnung).
-2. Zusätzliche ZIP-Entries? Bilder für Hintergründe/Screensavers/Custom-Buttons?
-3. RF/Blaster-System: zwei unterschiedliche Ökosysteme (Logitech-Support):
-   - 900 = "Harmony Blaster" (+ Mini Blasters, bis 5 Blaster; RF durch
-     Schranktür, Blaster wandelt RF→IR). Im 900er-Dump vorhanden:
-     `platformconfig/XmlUserRfSetting.xml`; hier 1 Blaster registriert
-     (GUID `00:04:20:e0:00:00:06:0d`, FW 3.3, ControllerStatus 1 aktiv;
-     Controller2UserDeviceMap leer, Geräte-Zuordnung woanders/Default).
-   - 1100 = "RF Wireless Extender" (älteres, anderes System; laut Logitech
-     nicht kompatibel: 900↔Blaster nur 900, Extender nur
+1. Touchscreen layout: the 900 config has ControlGroups with physical buttons;
+   the 1100 needs per-activity screen definitions (custom buttons,
+   icon assignment).
+2. Additional ZIP entries? Images for backgrounds/screensavers/custom buttons?
+3. RF/blaster system: two different ecosystems (Logitech support):
+   - 900 = "Harmony Blaster" (+ Mini Blasters, up to 5 blasters; RF through
+     cabinet door, blaster converts RF->IR). Present in the 900 dump:
+     `platformconfig/XmlUserRfSetting.xml`; here 1 blaster registered
+     (GUID `00:04:20:e0:00:00:06:0d`, FW 3.3, ControllerStatus 1 active;
+     Controller2UserDeviceMap empty, device assignment elsewhere/default).
+   - 1100 = "RF Wireless Extender" (older, different system; according to Logitech
+     not compatible: 900<->blaster only 900, extender only
      890/895/890Pro/1000/1100).
-   - Morgen: 1100er-Dump nach XmlUserRfSetting.xml + Struktur-Vergleich.
-   - Tool-Note: `harmony_add_device.py` lässt platformconfig byte-identisch;
-     Blaster-/RF-Einstellungen bleiben bei Geräte-Injektion unangetastet.
-4. Zifferntasten: Commands (Device-Codes) existieren unabhängig vom Button;
-   die 1100 hat sie nur als Touch-Command, nicht als Hardware-Taste.
-5. Container (.EZHex): gleicher PID/Transport/Arch-Struct; vermutlich gleiches
-   Format. Prüfen mit `harmony_tool.py inspect` + `validate` am Dump.
+   - Tomorrow: 1100 dump, check for XmlUserRfSetting.xml + structure comparison.
+   - Tool note: `harmony_add_device.py` keeps platformconfig byte-identical;
+     blaster/RF settings stay untouched during device injection.
+4. Number keys: commands (device codes) exist independent of the button;
+   the 1100 has them only as touch commands, not as hardware keys.
+5. Container (.EZHex): same PID/transport/arch struct; presumably same
+   format. Verify with `harmony_tool.py inspect` + `validate` on the dump.
 
-## Morgen: Checkliste
+## Tomorrow: Checklist
 
-0. Afterglow zuerst: 1100 mit der Afterglow-App lesen (experimental;
-   Auto-Backup landet im `Dumps`-Ordner); prüfen, was läuft (Activity Screens,
-   Remote Assistant, Button-Mapping). Ihre `tests/test_1100_*` +
-   `docs/harmony_pk/` als Referenz. Lücken lokal dokumentieren; ob/wie wir sie
-   bei Afterglow melden, nur nach Rücksprache mit Stefan (KI-Bezug ist dort
-   u. U. ungern gesehen; keine KI-generierten Codes beisteuern; Befunde ggf.
-   als reine, hardware-verifizierte Bug-Reports ohne Code).
-1. 900 abziehen (gleiche PID, sonst Verwechslungsgefahr).
-2. 1100 anschließen: aus Ladeschale nehmen, Mini-USB-Seitenport (links),
-   USB-A↔Mini-USB-Datenkabel.
-3. `lsusb | grep c11f` → `bash tools/fb_net_setup.sh 120` →
+0. Afterglow first: read the 1100 with the Afterglow app (experimental;
+   auto-backup lands in the `Dumps` folder); check what works (Activity Screens,
+   Remote Assistant, Button-Mapping). Use their `tests/test_1100_*` +
+   `docs/harmony_pk/` as reference. Document gaps locally; whether/how we report
+   them to Afterglow only after consulting Stefan (AI involvement is possibly
+   unwelcome there; do not contribute AI-generated code; findings if applicable
+   as pure, hardware-verified bug reports without code).
+1. Unplug the 900 (same PID, otherwise risk of confusion).
+2. Connect the 1100: take it out of the charging dock, mini-USB side port (left),
+   USB-A to mini-USB data cable.
+3. `lsusb | grep c11f` -> `bash tools/fb_net_setup.sh 120` ->
    `LD_LIBRARY_PATH=~/harmony-re/build/lib build/bin/concordance -i`
-   (erwartet: "Harmony 1100").
+   (expected: "Harmony 1100").
 4. `concordance -c work/dump_1100.EZHex` (read-only).
 5. `python3 tools/harmony_tool.py inspect work/dump_1100.EZHex` + `validate`
-   → Container-Check (Header, Checksummen, XML-Struktur).
-6. ZIP-Namelist + XML-Struktur gegen 900er-Dump vergleichen (Activities,
-   Button-Layout, Zusatz-Entries/Bilder?).
-7. Bei Kompatibilität: `harmony_add_device.py` am 1100er-Dump, erst
-   `--dry-run`, dann Testgerät (z. B. Denon DHT-S216 aus dem Codeset).
-8. Flash nur nach User-Bestätigung; vorher frisches Backup (`concordance -c`).
+   -> container check (header, checksums, XML structure).
+6. Compare ZIP namelist + XML structure against the 900 dump (activities,
+   button layout, extra entries/images?).
+7. If compatible: `harmony_add_device.py` on the 1100 dump, first
+   `--dry-run`, then a test device (e.g. Denon DHT-S216 from the codeset).
+8. Flash only after user confirmation; fresh backup beforehand (`concordance -c`).
 
-## Offene Fragen
+## Open questions
 
-- Wie mappt die 1100er-Config die Touch-Buttons pro Activity? (Dump nötig)
-- Lagert die 1100 Nutzer-Bilder (Screensavers) in der Config oder separat?
-- Identische SsIr/Roh-IR-Mechanik wie die 900? (Dump nötig)
-- FW-Version der 1100 vs. 900 (7.5); Container-Varianten?
+- How does the 1100 config map the touch buttons per activity? (Dump needed)
+- Does the 1100 store user images (screensavers) in the config or separately?
+- Identical SsIr/raw IR mechanics as the 900? (Dump needed)
+- FW version of the 1100 vs. 900 (7.5); container variants?
