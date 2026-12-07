@@ -75,6 +75,16 @@ decoded, custom-device tooling tested on hardware). In progress: **Harmony 1100*
 Especially interesting: 1000, 950, 890/895, One/650/670/700 series, 525/545/350,
 Xbox variants, and anything with an RF blaster/extender.
 
+## Not the same as the IR-code archive (Afterglow)
+
+The community's [harmony-ir-archive](https://github.com/harmonic-afterglow)
+(afterglow-src `logitech_archive.py`/`harmony_archive.py`) archives **Logitech's IR
+code database** — device codes, protocols, waveforms ("what a remote *can* send").
+This repo collects **user configs** (`.EZHex`: activities, button mapping, learned
+codes, structure — "what a remote *is set up to do*"). Nobody has archived the latter
+at scale, and the format knowledge in it is what makes custom-device tooling possible.
+The two are complementary, not redundant.
+
 ## After the dump
 
 We run `harmony_tool.py inspect` + `validate` on it, compare structure against the
