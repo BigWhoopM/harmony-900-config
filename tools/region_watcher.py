@@ -50,7 +50,7 @@ def dump_region(net, reg, size, version):
             dd = f.read()
         entry.update({'dumped': size, 'path': path, 'resumed': True,
                       'head_hex': dd[:16].hex(), 'looks_zip': dd[:2] == b'PK'})
-        log('Region %02X: bereits vollständig (%d B) — übersprungen' % (reg, size))
+        log('Region %02X: bereits vollständig (%d B), übersprungen' % (reg, size))
         return entry
     data = bytearray()
     try:
@@ -98,7 +98,7 @@ def main():
             if probe(net):
                 break
         except Exception as e:
-            log('Probe-Fehler: %s — reconnect' % str(e)[:80])
+            log('Probe-Fehler: %s, reconnect' % str(e)[:80])
             try:
                 if net: net.close()
             except Exception:
@@ -115,7 +115,7 @@ def main():
         return
 
     # --- Erholt: Regionen dumpen ---
-    log('=== GERÄT ANTWORDET — starte Region-Dump ===')
+    log('=== GERÄT ANTWORDET, starte Region-Dump ===')
     manifest = {'watcher': True, 'regions': []}
     mpath = os.path.join(OUT, 'manifest.json')
     for reg in REGIONS:
@@ -147,7 +147,7 @@ def main():
             except Exception: pass
             continue
         if not size or size > 8 * 1024 * 1024:
-            log('Region %02X: unplausible size %s — übersprungen' % (reg, size))
+            log('Region %02X: unplausible size %s, übersprungen' % (reg, size))
             manifest['regions'].append(entry)
             continue
         log('Region %02X: version=%s size=%d' % (reg, entry.get('version_hex'), size))

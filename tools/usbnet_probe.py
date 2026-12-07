@@ -80,7 +80,7 @@ class USBNet:
         data, self.buf = self.buf[:i], self.buf[i:]
         return data
     def raw_request(self, cmd, params=b'', attempts=6):
-        """Send command; return the frame matching (msn, cmd) — any status byte.
+        """Send command; return the frame matching (msn, cmd), any status byte.
         Unsolicited/stale frames (fremder msn oder cmd) werden verworfen ('drain').
         Status != 0x01 wird zurueckgegeben, nicht als Fehler gewertet."""
         last = None
@@ -107,7 +107,7 @@ class USBNet:
                            % (cmd, attempts, last.hex() if last else None))
     def request(self, cmd, params=b'', attempts=8):
         """Wie raw_request, aber Status 0x01 erzwungen; bei Status-Fehler
-        (z.B. 0x0B BAD_REGION) sofort werfen — Retries bringen bei
+        (z.B. 0x0B BAD_REGION) sofort werfen, Retries bringen bei
         definitiven Statuscodes nichts."""
         frame = self.raw_request(cmd, params, attempts=attempts)
         if len(frame) >= 3 and frame[2] == 0x01:

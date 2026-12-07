@@ -127,7 +127,7 @@ def dump_region(net, rid, m):
     e['dumped'] = len(data)
     e['incomplete'] = True
     save_manifest(m)
-    print('  INCOMPLETE (%d von %d) — nicht geschrieben' % (len(data), size), flush=True)
+    print('  INCOMPLETE (%d von %d), nicht geschrieben' % (len(data), size), flush=True)
     return 'incomplete'
 
 

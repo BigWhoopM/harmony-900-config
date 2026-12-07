@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""harmony_add_device.py — Add a device with raw IR waveforms to a Harmony config.
+"""harmony_add_device.py: Add a device with raw IR waveforms to a Harmony config.
 
 Standalone: needs only python3 (stdlib) and harmony_tool.py in the same directory.
 No Afterglow, no network.
@@ -11,7 +11,7 @@ Pipeline:
   4. Build <Device> block + <ActionList> entries (raw commands: Protocol -1,
      Code 0xFFFFxx00 where xx = SsIr entry index)
   5. Surgical merge into the config: device + action lists + SsIr APPEND
-     (existing entries — e.g. learned codes — keep their indices), everything
+     (existing entries, e.g. learned codes, keep their indices), everything
      else stays byte-identical (IrProto.bin => <Hash> chain stays valid)
   6. Verify: hash chain, IrProto identity, original commands preserved,
      index consistency, XML well-formedness
@@ -138,7 +138,7 @@ def pronto_to_pulses(pronto: str):
         raise ValueError(f"pronto too short ({len(words)} words)")
     w1 = words[1]
     if w1 == 0:
-        raise ValueError("pronto word[1] is 0 — cannot derive carrier unit")
+        raise ValueError("pronto word[1] is 0, cannot derive carrier unit")
     unit_us = 0.2412 * w1
     period_ns = round(unit_us * 1000)
 
@@ -155,7 +155,7 @@ def pronto_to_pulses(pronto: str):
         pulses.append(round(mark * unit_us))
         pulses.append(-round(space * unit_us))
 
-    # Plausibility (not fatal — different protocols differ wildly)
+    # Plausibility (not fatal, different protocols differ wildly)
     for p in pulses:
         if p > 20000:
             warns.append(f"mark {p}µs unusually long")
@@ -216,7 +216,7 @@ def load_codeset(path: str, key: str | None):
                 if len(keys) == 1:
                     key = keys[0]
                 else:
-                    raise ValueError(f"bundle has {len(keys)} codesets — pass --codeset-key "
+                    raise ValueError(f"bundle has {len(keys)} codesets, pass --codeset-key "
                                      f"(e.g. {keys[0]}…)")
             elif key not in data:
                 raise ValueError(f"--codeset-key {key} not in bundle (have: {', '.join(keys)})")
@@ -451,7 +451,7 @@ def main() -> int:
     user_xml = cfg.user_xml
     anchor = user_xml.rfind("</Device>")
     if anchor < 0:
-        print("ERROR: </Device> anchor not found — is this a Harmony config?", file=sys.stderr)
+        print("ERROR: </Device> anchor not found, is this a Harmony config?", file=sys.stderr)
         return 1
     at = anchor + len("</Device>")
     user_xml = user_xml[:at] + device_block + user_xml[at:]
@@ -476,7 +476,7 @@ def main() -> int:
               f"{len(cmds)} commands, SsIr {len(orig_entries)}->{len(merged)}. Nothing written.")
         return 0
 
-    # --- Re-zip (ZipInfo copied — writestr mutates it) -------------------------------
+    # --- Re-zip (ZipInfo copied, writestr mutates it) -------------------------------
     out_path = args.out or str(Path(args.config).with_name(
         Path(args.config).stem + f"-plus-{re.sub(r'[^A-Za-z0-9]+', '-', label)}").lower() + ".ezhex")
     with zipfile.ZipFile(Path(out_path).with_suffix(".tmpzip"), "w", zipfile.ZIP_DEFLATED) as zout:
@@ -524,7 +524,7 @@ def main() -> int:
             print(f"  - {w}")
     ok = (chain["consistent"] and cfg.irproto == cfg2.irproto
           and not missing and all_raw and len(entries2) == len(merged))
-    print(f"\n{'PASS' if ok else 'FAIL'}: device {devid} added — flash with concordance -C "
+    print(f"\n{'PASS' if ok else 'FAIL'}: device {devid} added, flash with concordance -C "
           f"(after 'concordance -c' backup of the live config!)")
     return 0 if ok else 1
 

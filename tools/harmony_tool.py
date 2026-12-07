@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""harmony_tool.py — Offline-Tooling für Logitech Harmony 900 Konfigurationen.
+"""harmony_tool.py: Offline-Tooling für Logitech Harmony 900 Konfigurationen.
 
 Read-only gegen Backups; inject-device schreibt NUR eine neue Ausgabedatei.
 Spezifikation: docs/FORMAT_SPEC.md
@@ -30,7 +30,7 @@ PROG = os.path.basename(__file__)
 # Checksummen (verifiziert, siehe FORMAT_SPEC.md §6)
 # ---------------------------------------------------------------------------
 def crc8_platform(data: bytes) -> int:
-    """CRC-8 MSB-first, poly=0x21, init=0x00 — verifiziert: XmlUserRfSetting.xml→0xF3, help.db→0x4C."""
+    """CRC-8 MSB-first, poly=0x21, init=0x00, verifiziert: XmlUserRfSetting.xml→0xF3, help.db→0x4C."""
     c = 0
     for b in data:
         c ^= b
@@ -47,7 +47,7 @@ def irproto_hash_ok(ip: bytes):
     return stored, calc, stored == calc
 
 # ---------------------------------------------------------------------------
-# EZHex-Container (.EZHex = XML-Header + ZIP-Daten) — verifiziert 2026-12-07
+# EZHex-Container (.EZHex = XML-Header + ZIP-Daten), verifiziert 2026-12-07
 # Header-Template: libconcord src/libconcord/xml_headers.h (config_header),
 # 16 Platzhalter: 2× (PROTOCOL, SKIN, FLASH_MFG, FLASH_ID, HW_MAJOR, HW_MINOR,
 # SOFTWARETYPE) + BINARYDATASIZE + CHECKSUM.
@@ -63,7 +63,7 @@ RI_DEFAULTS = dict(protocol=15, skin=61, flash_mfg=0x01, flash_id=0x49,
                    hw_major=0, hw_minor=0, fw_type=0)
 
 def ezhex_checksum(data: bytes) -> int:
-    """XOR-Checksumme über ALLE Datenbytes (Startwert 0x69) — über das ZIP, nicht den Header."""
+    """XOR-Checksumme über ALLE Datenbytes (Startwert 0x69), über das ZIP, nicht den Header."""
     c = EZHEX_SEED
     for b in data:
         c ^= b
@@ -122,7 +122,7 @@ def write_ezhex(zip_bytes: bytes, out_path: str, ri=None, ref_ezhex=None):
 # Config-Zugriff
 # ---------------------------------------------------------------------------
 class HarmonyConfig:
-    """Lädt das Konfigurations-ZIP — oder einen .EZHex-Container (XML-Header
+    """Lädt das Konfigurations-ZIP, oder einen .EZHex-Container (XML-Header
     wird verworfen, ZIP-Daten extrahiert; region_01.bin ist ein ETHANOL-Container
     und kein Config-ZIP!)."""
 
@@ -148,7 +148,7 @@ class HarmonyConfig:
     def commands(self):
         """Alle <Command>-Blöcke: name, protocol, code (hex str ohne 0x), device (Id).
 
-        Kommandos sind im XML NESTED im jeweiligen <Device>-Block — der Device-Tag
+        Kommandos sind im XML NESTED im jeweiligen <Device>-Block, der Device-Tag
         ist die einzige verlässliche Quelle, welches Kommando zu welchem Gerät gehört
         (Namen kollidieren über Geräte hinweg: PowerToggle bei TV und Soundbar).
         """
@@ -188,7 +188,7 @@ class HarmonyConfig:
         """Aktivitäten: Id/Type + LESEBARER Label + Rollen + Power-Sequenz + StartPage.
 
         Learnings (2026-12-07): Der menschliche Name steht nur in
-        <Presentation><Label>, NICHT im <Type> (VirtualDvd & Co.) — eine Liste
+        <Presentation><Label>, NICHT im <Type> (VirtualDvd & Co.), eine Liste
         nach Typen allein lässt "Film schauen" & Co. komplett fehlen.
         """
         out = []
@@ -237,7 +237,7 @@ def decode_code(code_hex, proto_props=None):
     """Harmony-Code-Bytes dekodieren → Struktur.
 
     Layout (FORMAT_SPEC §8): [proto][00][presil LE16][03][b5][b6][00][payload][trailer]
-    Payload/Trailer-Länge protokollabhängig — hier generisch: Payload = Bytes ab Offset 8,
+    Payload/Trailer-Länge protokollabhängig, hier generisch: Payload = Bytes ab Offset 8,
     Trailer = Rest. Für die bekannten Protokolle (0/1) werden Länge+Inhalt zusätzlich validiert.
     """
     if not CODE_RE.match(code_hex):
@@ -329,7 +329,7 @@ def protocol_template(cfg: HarmonyConfig, proto: int):
         trailer = ''
         paylen = 6
     if trailer is None or paylen is None:
-        raise ValueError('Protokoll %d: unbekanntes Code-Format (%s) — nur Samsung(0)/Generic(1)/Kaseikyo(2) '
+        raise ValueError('Protokoll %d: unbekanntes Code-Format (%s), nur Samsung(0)/Generic(1)/Kaseikyo(2) '
                          'template-gestützt; für fremde Protokolle Präfix/Trailer manuell setzen'
                          % (proto, kinds))
     return {'prefix': prefixes.pop(), 'payload_len': paylen, 'trailer': trailer,
@@ -349,12 +349,12 @@ def build_code(proto: int, payload_hex: str, template: dict) -> str:
     if kind == 'nec24' and payload[2] != (payload[1] ^ 0xFF):
         raise ValueError('NEC24: payload[2] (%02X) != ~payload[1] (%02X)'
                          % (payload[2], payload[1] ^ 0xFF))
-    # Präfix ist bereits 8 Bytes [0..7] (inkl. byte7=00) — KEIN zusätzliches 00!
+    # Präfix ist bereits 8 Bytes [0..7] (inkl. byte7=00), kein zusätzliches 00!
     code = bytes.fromhex(template['prefix']) + payload + bytes.fromhex(template['trailer'])
     return code.hex().upper()
 
 # ---------------------------------------------------------------------------
-# Pronto-Hex-Decoder (Samsung & NEC) — für Flipper-.ir-Konvertierung
+# Pronto-Hex-Decoder (Samsung & NEC), für Flipper-.ir-Konvertierung
 # ---------------------------------------------------------------------------
 PRONTO_UNIT_US = 0.241242  # Pronto-Zeiteinheit
 
@@ -451,7 +451,7 @@ def samsung32_payload(addr: int, cmd: int) -> bytes:
     return bytes(bitrev8((data >> (8 * k)) & 0xFF) for k in range(4))
 
 def samsung32_from_payload(payload: bytes):
-    """Harmony proto-0 Payload → (addr, cmd) — Reverse-Konvertierung."""
+    """Harmony proto-0 Payload → (addr, cmd), Reverse-Konvertierung."""
     if len(payload) != 4:
         raise ValueError('Samsung32-Payload muss 4 Bytes sein, ist %d' % len(payload))
     d = [bitrev8(b) for b in payload]   # d0=addr_lo, d1=addr_hi, d2=cmd, d3=~cmd
@@ -606,7 +606,7 @@ def cmd_encode_ir(args):
             tpl = {'prefix': '0100F40103010000', 'payload_len': 3, 'trailer': '010100',
                    'kinds': {'nec24'}, 'n_codes': 0, 'experimental': False}
         else:
-            raise SystemExit('Protokoll %d ohne --dump nicht known — Vorlage nötig' % args.protocol)
+            raise SystemExit('Protokoll %d ohne --dump nicht bekannt, Vorlage nötig' % args.protocol)
         code = build_code(args.protocol, payload_hex, tpl)
     # Gegenprobe: existiert der Code schon im Dump?
     note = ''
@@ -687,16 +687,16 @@ def cmd_inject_device(args):
     model = spec.get('model', 'TestModel')
     dtype = spec.get('type', 'Television')
     label = spec.get('label', spec['name'])
-    commands = spec['commands']  # [{name, protocol, code}] — Codes via encode-ir erzeugt
+    commands = spec['commands']  # [{name, protocol, code}], Codes via encode-ir erzeugt
 
     # Vorlagen pro Protokoll aus dem Dump (für Buttons/ActionLists)
     # Konvention im Dump: EIN Protokoll pro Gerät (1 Commands-Sektion = 1 Protokoll),
     # ActionId/ActionList-Suffix immer _Hold, Modifier immer Hold.
     protos = sorted(set(c['protocol'] for c in commands))
     if len(protos) > 1:
-        raise SystemExit('inject-device: mehrere Protokolle %s — Konvention im Dump ist '
+        raise SystemExit('inject-device: mehrere Protokolle %s, Konvention im Dump ist '
                          'ein Protokoll pro Gerät; bitte pro Gerät injizieren' % protos)
-    # Für Kaseikyo (proto 2) haben wir kein Template im Dump — hardcoded
+    # Für Kaseikyo (proto 2) haben wir kein Template im Dump, hardcoded
     if protos[0] == 2:
         # Kaseikyo: 6 bytes payload, kein Trailer, Präfix ist protokollabhängig
         # Wir verwenden ein generisches Präfix für Kaseikyo

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# fb_net_setup.sh — Harmony-900-Netzwerk für Zugriff herstellen (nach Config-Flash oder Replug).
+# fb_net_setup.sh: Harmony-900-Netzwerk für Zugriff herstellen (nach Config-Flash oder Replug).
 #
 # Hintergrund: Nach einem Config-Write rebootet die FB und requestet DHCP
 # (im Normalbetrieb antwortete sie statisch auf 169.254.1.2 ohne DHCP-Traffic).
 # Hostseitig muss die IP manuell gesetzt werden (überlebt USB-Re-Enumeration
-# nicht), NM muss unmanaged sein, und dnsmasq MUSS frisch gestartet werden —
+# nicht), NM muss unmanaged sein, und dnsmasq muss frisch gestartet werden, denn
 # eine alte Instanz verliert nach Re-Enumerationen die Interface-Bindung und
-# ignoriert die DHCP-Requests der FB (Symptom: FB sendet alle ~4–16 s
+# ignoriert die DHCP-Requests der FB (Symptom: FB sendet alle ~4 bis 16 s
 # DHCP-Requests, tcpdump sieht sie, aber kein Offer).
 #
 # Nutzung: bash ~/harmony-re/tools/fb_net_setup.sh [max_warte_sekunden]
@@ -16,7 +16,7 @@ HOST_IP="169.254.1.1/16"
 REMOTE="169.254.1.2"
 WAIT="${1:-120}"
 
-ip link show "$IF" >/dev/null 2>&1 || { echo "FEHLER: Interface $IF existiert nicht — FB eingesteckt?"; exit 1; }
+ip link show "$IF" >/dev/null 2>&1 || { echo "FEHLER: Interface $IF existiert nicht, FB eingesteckt?"; exit 1; }
 
 nmcli dev set "$IF" managed no >/dev/null 2>&1
 sudo -n ip addr replace "$HOST_IP" dev "$IF" || { echo "FEHLER: ip addr add fehlgeschlagen (sudo?)"; exit 1; }
