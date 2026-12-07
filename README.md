@@ -76,9 +76,14 @@ Pronto header instead of a fixed 38 kHz assumption).
 
 ## Other Harmony models?
 
-The format work is verified on the Harmony 900. Other models (e.g. Harmony 1100) may
-share the `.EZHex` container — untested. Contributions welcome: dump your config
-(`concordance -c`) and run `harmony_tool.py inspect` / `validate` on it.
+The format work is verified on the Harmony 900. For the **Harmony 1100**, desk research
+suggests a shared foundation: same USB PID (`046d:c11f`), same USBNET/IP transport,
+identical libconcord arch structs — but a very different UX (3.5" touchscreen, only
+6 physical buttons + 2 rockers, no number keys) and likely extra config structures
+(per-activity screens, custom button images). Details and a verification checklist:
+[docs/HARMONY_1100_NOTES.md](docs/HARMONY_1100_NOTES.md) (research only — no device
+dump yet). Contributions welcome: dump your config (`concordance -c`) and run
+`harmony_tool.py inspect` / `validate` on it.
 
 ## License & provenance
 
