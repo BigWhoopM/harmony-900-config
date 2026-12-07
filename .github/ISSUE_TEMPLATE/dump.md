@@ -17,9 +17,9 @@ labels: dump
 
 **Dump:** attach your `.EZHex` file to this issue (drag & drop works).
 
-**Notes** (optional): anything unusual — RF blaster/extender, learned codes, multiple remotes, …
+**Notes** (optional): anything unusual, e.g. RF blaster/extender, learned codes, multiple remotes.
 
-> Privacy reminder: anything attached here is public. Dumps contain your device and
-> activity names, channel favorites and blaster GUIDs. We never republish raw dumps —
-> only derived format findings. If that's a problem for you, open the issue without
-> the attachment and describe your model instead.
+> Privacy reminder: anything attached here is public. Dumps contain your device
+> and activity names, channel favorites and blaster GUIDs. We never republish
+> raw dumps, only derived format findings. If that is a problem for you, open
+> the issue without the attachment and describe your model instead.
