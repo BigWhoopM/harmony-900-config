@@ -261,8 +261,8 @@ def input_value(cmd_name: str) -> str:
     return rest[:1].upper() + rest[1:]
 
 
-# Timing-Parameter der Command-Gruppe (XML <Commands><Properties>).
-# Defaults = verifiziertes Artefakt (geflasht, funktioniert); s. FORMAT_SPEC §5.
+# Timing parameters of the command group (XML <Commands><Properties>).
+# Defaults = verified artifact (flashed, works); see FORMAT_SPEC §5.
 DEFAULT_CMD_PROPS = [("PressPreSilence", "1000"), ("PressInterKey", "500"),
                      ("HoldPreSilence", "50"), ("HoldInterKey", "100")]
 
