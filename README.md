@@ -9,6 +9,22 @@ device was built with these tools, flashed to a real Harmony 900, and verified o
 (December 2026). The Harmony app ecosystem is end-of-life; this project keeps the
 remotes usable.
 
+## Reconfiguring your Harmony? Use [Afterglow](https://github.com/harmonic-afterglow/afterglow)
+
+The [Afterglow project](https://harmonic-afterglow.github.io/) is the complete,
+maintained tool for this job: an app for Windows/macOS/Linux that talks to the
+remote **directly over USB** (no Logitech software, no concordance), reads, builds
+and writes configurations — **Harmony 900 supported**, **1100, 650/665/700, One
+and 800 experimental** — with an automatic backup before every write. It documents
+the same `.EZHex` format this repo reverse-engineered (XOR-0x69 checksum,
+ZIP/GSPM payloads, header details).
+
+**This repo therefore stays on as the reverse-engineering lab**: independent format
+verification (byte-identical round-trips, a hardware-tested custom-device
+injection as a second opinion), region-level RE dumps, and the config-dump
+collection below — useful format evidence for projects like Afterglow too. For
+day-to-day reconfiguration: use Afterglow.
+
 ## AI disclosure
 
 This project was developed **with AI assistance**: a Hermes agent driving a

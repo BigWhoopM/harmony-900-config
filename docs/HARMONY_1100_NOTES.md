@@ -3,6 +3,17 @@
 **Status:** Desk-Recherche (Presse-Reviews, Logitech-Handbuch, libconcord-Quellcode).
 Noch KEIN Device-Dump — die 1100 war leer/lädt. Verifikation mit Dump offen (Checkliste unten).
 
+**Update (abends, gleicher Tag) — Afterglow deckt die 1100 schon ab:** Das Projekt
+[harmonic-afterglow/afterglow](https://github.com/harmonic-afterglow/afterglow)
+(listet die 1100 als *experimental*: Configs lesen/importieren/bauen/schreiben,
+Auto-Backup vor jedem Write) hat echte 1100-Arbeit im Repo:
+`tests/test_harmony_1100.py`, `test_harmony_1100_variants.py`,
+`test_1100_activity_screens.py`; CHANGELOG-Einträge zu 1100 Remote-Assistant-Setting,
+1100-Command-Reparaturen und Holds für Repeat-Codes. Ihre Doku
+`docs/harmony_pk/ezhex.md` dokumentiert dasselbe Containerformat (XOR-0x69,
+ZIP-Payload für 900/1000/1100). → **Morgen zuerst: 1100 mit Afterglow testen und
+gegen ihre 1100-Tests/Doku prüfen — Findings beisteuern statt Parallel-RE.**
+
 ## Hardware/UX (mehrere Quellen: Engadget, The Gadgeteer, Nikktech, Logitech-Manual)
 
 - **3,5"-QVGA (320×240) resistiver Touchscreen** — der Großteil der Funktion läuft
@@ -53,6 +64,10 @@ Noch KEIN Device-Dump — die 1100 war leer/lädt. Verifikation mit Dump offen (
 
 ## Morgen: Checkliste
 
+0. **Afterglow zuerst:** 1100 mit der Afterglow-App lesen (experimental; Auto-Backup
+   landet im `Dumps`-Ordner) → prüfen, was läuft (Activity Screens, Remote Assistant,
+   Button-Mapping). Ihre `tests/test_1100_*` + `docs/harmony_pk/` als Referenz;
+   Lücken = Contribution-Kandidaten, kein Parallel-RE.
 1. **900 abziehen** (gleiche PID — sonst Verwechslungsgefahr).
 2. 1100 anschließen: aus Ladeschale nehmen, **Mini-USB-Seitenport (links)**,
    USB-A↔Mini-USB **Datenkabel**.
