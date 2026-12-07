@@ -74,6 +74,16 @@ Pronto header instead of a fixed 38 kHz assumption).
 - [docs/OPEN-QUESTIONS.md](docs/OPEN-QUESTIONS.md) — what is still unverified
 - `FINAL_REPORT.md`, `PROGRESS.md` — full reverse-engineering project log
 
+## Send us your config dump
+
+Own a Harmony remote? Your config dump helps the format work for **all** models —
+creating one is read-only and safe (Linux: `sudo apt install concordance`, then
+`concordance -c dump.EZHex`; Windows: installer from the
+[jaymzh/concordance releases](https://github.com/jaymzh/concordance/releases)).
+Full guide incl. privacy rules: [docs/DUMP_GUIDE.md](docs/DUMP_GUIDE.md).
+Open an issue with the **dump** label and attach your `.EZHex` — we never
+republish raw dumps, only derived format findings.
+
 ## Other Harmony models?
 
 The format work is verified on the Harmony 900. For the **Harmony 1100**, desk research
