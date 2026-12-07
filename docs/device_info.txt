@@ -1,0 +1,25 @@
+Concordance 1.5
+Copyright 2007 Kevin Timmerman and Phil Dibowitz
+This software is distributed under the GPLv3.
+
+Requesting identity:   50%          100%             done
+  Model: Logitech Harmony 900
+  Skin: 61
+  Firmware Version: 7.5
+  Firmware Type: 0
+  Hardware Version: 0.0.15
+  External Flash: 2 MiB - 01:49 AMD Am29LV160BB
+  Architecture: 15
+  Protocol: 15
+  Manufacturer: Logitech
+  Product: Harmony 900
+  IRL, ORL, FRL: 0, 0, 0
+  USB VID: 046D
+  USB PID: C11F
+  USB Ver: 0000
+  Serial Number: {EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE}
+	{706C63B8-4B0C-49A7-A008-BBEAF2578BD2}
+	{D8B4F018-7B1F-431F-9942-BECAE188EEF6}
+  Config Flash Used: 6493899% (64 of 1 KiB)
+
+Success!

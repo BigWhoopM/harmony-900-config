@@ -1,0 +1,11 @@
+# Persönliche Geräte-Dumps & Artefakte — NIEMALS pushen
+backups/
+work/
+logs/
+build/
+src/
+__pycache__/
+*.pyc
+*.ezhex
+*.tmpzip
+*.zip
