@@ -355,3 +355,29 @@ als letzter Schritt gewünscht), Soundbar in Aktivitäten integrate.
 
 **Rollback:** `LD_LIBRARY_PATH=~/harmony-re/build/lib build/bin/concordance -C
 work/backup_vor_soundbar.EZHex` (Original-Config).
+
+## Phase 9 — Volume-Rollen + Generalisierungs-Tool + GitHub (2026-12-07, FERTIG)
+
+- **Volume-Rollen:** Denon Soundbar (495704) als VOLUME-Gerät in den Activities
+  „Film schauen", „Fernsehen", „Chromecast" (Backup `work/backup_vor_volume.EZHex`,
+  Flash, Readback `work/verify_volume.EZHex` — Rollen verifiziert; Nutzer: „Das klappt").
+- **`tools/harmony_add_device.py`** (neu): Gerät aus IR-Codeset bauen —
+  Pronto→SsIr-Pulse (µs), Panasonic-48-Keycode-Crosscheck, SsIr-Dedup/Merge
+  (bestehende Entries bleiben erhalten), Device-Block + ActionLists-Generierung,
+  `<Commands><Properties>` (Timing, Default = verifiziertes Artefakt),
+  `--labels`/`--order labels` (Button-Reihenfolge), `--carrier-hz`, `--cmd-props`,
+  Verifikations-Suite (Hash-Kette, IrProto-Identität, Original-Commands, ZIP-CRC).
+- **Tests A–D (alle PASS):**
+  A) Denon-Reproduktion aus dump_1 + Codeset → Device-Block & ActionLists
+     byte-identisch zum geflashten Artefakt, SsIr-µs 18/18 identisch
+     (Carrier −25 ns = 0.1 %, aus Pronto-Herratherleitung statt 38-kHz-Annahme);
+  B) Merge auf Config mit 2 Fremd-Entries → 20 Entries, Fakes bei 0/1 erhalten,
+     neue Codes 2..19, Rest-XML unverändert;
+  C) Dedup: 2. Gerät mit gleichen Wellenformen → keine Duplikate (18 Entries),
+     nutzt Indizes 0..17;
+  D) Device-ID-Kollision → sauberer Fehler (Exit 1).
+- **GitHub:** Repo `BigWhoopM/harmony-900-config` (public, GPL-3.0) —
+  Commit a417eed: Tools + Docs + README (Anleitung, Safety, **KI-Kennzeichnung:
+  lokale KI / Hermes-Agent**, keine personenbezogenen Dumps; .gitignore
+  slice backups/, work/, logs/, build/, src/).
+- **FB-Status:** Harmony 900 dran, Identity ✓ (FW 7.5, HW 0.0.15, Config 65 KiB).

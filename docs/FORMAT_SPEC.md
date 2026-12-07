@@ -385,4 +385,8 @@ Beispiele: `0` → `FFD02F` (0xD0^0xFF=0x2F ✓), `*` → `FF906F`, `PowerToggle
 - `tools/harmony_tool.py` — CLI: `inspect` / `extract-ir` / `encode-ir` / `convert-flipper`
   / `inject-device [--ezhex]` / `validate` / `to-ezhex` — liest und schreibt
   .EZHex-Container (Header-Template aus libconcord `xml_headers.h`, XOR-0x69-Checksumme)
+- `tools/harmony_add_device.py` — Gerät aus IR-Codeset bauen (raw SsIr-Wellenformen):
+  Pronto→Pulse, Keycode-Crosscheck, SsIr-Dedup/Merge, Device-Block + ActionLists,
+  Verifikations-Suite → README „Add a device"
 - `tools/region_watcher.py` — Erholungs-Watcher + Auto-Dump der Regionen
+- `tools/fb_net_setup.sh` — Netzwerk nach Config-Flash wiederherstellen (DHCP/169.254)
