@@ -380,3 +380,34 @@ work/backup_vor_soundbar.EZHex` (original config).
   local AI / Hermes-agent, no personal dumps; .gitignore
   slices backups/, work/, logs/, build/, src/).
 - FB status: Harmony 900 connected, identity ✓ (FW 7.5, HW 0.0.15, Config 65 KiB).
+
+## Phase 10: 1100 migration to hardware + Anynet+ volume fix (2026-12-08, done)
+
+- 1100 migration: V5 (official Afterglow migration path, flashed, readback
+  verified) → V6 (Numbers/Transport page fix: clear `properties_complete`;
+  the importer set it True, so `place_defaults()` returned {} and the device
+  got a greyed-out, unmapped keypad) → V7 (plus volume rocker retarget).
+  Final artifact `work/harmony1100_v7.ezhex`, flashed, readback
+  `work/verify_v7_20261208.EZHex`: all 24 entries byte-identical. User
+  confirmed on device: numbers + play/pause work.
+- Anynet+ root cause: the activity volume HardButtons win over the VOLUME
+  role in the firmware. Rocker → TV → CEC/ARC → Samsung Anynet+ overlay on
+  top of the soundbar OSD. The original soundbar remote talks IR directly,
+  so no overlay. Fix: retarget the volume HardButtons to the soundbar
+  (495704) in every activity (Film schauen 3, Fernsehen 3, Chromecast 2;
+  Chromecast binds no Mute). TV device-block HardButtons stay on the TV
+  (device-mode volume, original behavior).
+- 900: same constellation after Phase 9 (role set, HardButtons still TV).
+  Surgical fix `tools/fix_900_volume_anynet.py`: rewrites the 8 Activity
+  ActionIds in UserConfiguration.xml only, repacks the ZIP, rebuilds the
+  header checksum. Flashed, readback
+  `work/verify_900anynet_20261208.EZHex`: 41/41 entries identical.
+- Repo: `tools/build_1100_from_900.py` (the pipeline),
+  `tools/fix_900_volume_anynet.py`, `tools/zprobe.py` + `tools/dump_region.py`
+  (RE tools promoted from work/), `docs/MIGRATION_900_TO_1100.md` (pipeline
+  + pitfalls), `docs/CUSTOM_FIRMWARE_ASSESSMENT.md` (translated to English;
+  verdict: config level is enough, own firmware means protected bootloader,
+  unknown MCU and brick risk).
+- Backups: `work/backup_vor_v7_20261208.EZHex` (1100),
+  `work/backup_vor_900anynet_20261208.EZHex` (900). Rollback = flash the
+  backup the same way.
