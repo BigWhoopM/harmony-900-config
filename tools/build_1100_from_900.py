@@ -30,6 +30,10 @@ Pipeline (produces the "v7" config that is flashed to the 1100):
 Requires an Afterglow source checkout (set AFTERGLOW_SRC below) and a 900
 project JSON (set PROJECT below). Device IDs below come from the source
 project's device list; adjust them for another setup.
+
+Afterglow (https://github.com/harmonic-afterglow/afterglow) is GPL-3.0, the
+same license as this repository; this script wraps its migration and build
+API.
 """
 import json
 import shutil

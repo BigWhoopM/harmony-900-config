@@ -1,14 +1,17 @@
-# Harmony 900: config format, reverse engineering & tools
+# Harmony 900/1100: config format, reverse engineering & tools
 
-Offline access to the Logitech Harmony 900 remote configuration (`.EZHex`),
+Offline access to the Logitech Harmony remote configurations (`.EZHex`),
 decrypted format documentation, and tools to add custom devices, including
 raw-waveform devices (soundbars, AVRs), without the discontinued Logitech
 software.
 
 Status: format verified against device dumps. A custom Denon DHT-S216 soundbar
 device was built with these tools, flashed to a real Harmony 900, and verified
-on-device (December 2026). The Harmony app ecosystem is end-of-life; this
-project keeps the remotes usable.
+on-device (December 2026). The 900-to-1100 migration is verified on hardware
+too: a migrated Harmony 1100 config (activities, screen pages, number pad,
+transport) was flashed to a real 1100 and confirmed on the device
+(December 2026). The Harmony app ecosystem is end-of-life; this project keeps
+the remotes usable.
 
 ## Reconfiguring your Harmony? Use Afterglow
 
@@ -20,6 +23,12 @@ configurations. It supports the Harmony 900; the 1100, 650/665/700, One and 800
 are experimental. It saves an automatic backup before every write. It documents
 the same `.EZHex` format this repo reverse-engineered (XOR-0x69 checksum,
 ZIP/GSPM payloads, header details).
+
+This repo's 900-to-1100 migration (`tools/build_1100_from_900.py`) uses
+Afterglow's migration API and its 1100 remote model (Afterglow is GPL-3.0,
+the same license as this repo), plus post-processing steps for the 1100
+screen pages and the volume rocker. The result is verified on a real 1100:
+see [docs/MIGRATION_900_TO_1100.md](docs/MIGRATION_900_TO_1100.md).
 
 This repo stays on as a reverse-engineering lab: independent format verification
 (byte-identical round-trips, a hardware-tested custom-device injection as a
@@ -55,6 +64,9 @@ test flash). Open, unverified questions are listed in
 | `tools/analyze_config.py`, `tools/verify_checksums.py` | Format analysis and checksum verification helpers |
 | `tools/build_soundbar.py`, `merge_soundbar.py`, `postpatch_soundbar.py` | The original one-off Denon soundbar build (reference for the surgical-merge approach; superseded by `harmony_add_device.py`) |
 | `tools/fb_net_setup.sh` | Re-establish host network after a config flash (DHCP/169.254.x, dnsmasq) |
+| `tools/build_1100_from_900.py` | 900-to-1100 migration pipeline (Afterglow migrate + 1100 screen pages + volume rocker retarget): flash-ready 1100 config |
+| `tools/fix_900_volume_anynet.py` | Surgical fix for a current 900 dump: volume rocker HardButtons TV -> soundbar (Anynet+ overlay fix) |
+| `tools/zprobe.py`, `tools/dump_region.py` | Read-only raw Z-protocol probe and region dumper (1100 RE / firmware research) |
 
 ## Add a device (workflow)
 
@@ -97,6 +109,11 @@ derived from the Pronto header instead of a fixed 38 kHz assumption).
 - [docs/HIERARCHY.md](docs/HIERARCHY.md): config reference chain (button to
   ActionList to command to IR payload)
 - [docs/OPEN-QUESTIONS.md](docs/OPEN-QUESTIONS.md): what is still unverified
+- [docs/MIGRATION_900_TO_1100.md](docs/MIGRATION_900_TO_1100.md): 900-to-1100
+  migration pipeline + pitfalls (screen pages, volume HardButtons, format
+  differences, flashing)
+- [docs/CUSTOM_FIRMWARE_ASSESSMENT.md](docs/CUSTOM_FIRMWARE_ASSESSMENT.md):
+  can the 1100 run own firmware? (verdict: the config level is enough)
 - `FINAL_REPORT.md`, `PROGRESS.md`: full reverse-engineering project log
 
 ## Send us your config dump
@@ -111,19 +128,25 @@ raw dumps, only derived format findings.
 
 ## Other Harmony models?
 
-The format work is verified on the Harmony 900. For the Harmony 1100, desk
-research suggests a shared foundation: same USB PID (`046d:c11f`), same
-USBNET/IP transport, identical libconcord arch structs, but a very different UX
-(3.5" touchscreen, only 6 physical buttons + 2 rockers, no number keys) and
-likely extra config structures (per-activity screens, custom button images).
-Details and a verification checklist:
-[docs/HARMONY_1100_NOTES.md](docs/HARMONY_1100_NOTES.md) (research only, no
-device dump yet). Contributions welcome: dump your config (`concordance -c`)
-and run `harmony_tool.py inspect` / `validate` on it.
+The format work is verified on the Harmony 900, and the 900-to-1100 migration
+is verified on a real Harmony 1100 (see
+[docs/MIGRATION_900_TO_1100.md](docs/MIGRATION_900_TO_1100.md)). The 1100
+shares the USB PID (`046d:c11f`), the USBNET/IP transport and the libconcord
+arch structs with the 900, but has a very different UX (3.5" touchscreen,
+only 6 physical buttons + 2 rockers, no physical number keys) and extra
+config structures (per-activity screens). Details and the verification
+checklist: [docs/HARMONY_1100_NOTES.md](docs/HARMONY_1100_NOTES.md).
+Dumps for other models (650/665/700, One, 800) are still welcome:
+`concordance -c dump.EZHex`, then open an issue.
 
 ## License & provenance
 
 GPL-3.0 (see `LICENSE`). Container header template derived from libconcord
-(GPL); device IR codesets originate from the Afterglow project (GPL-3.0) and
-Flipper/IRDB. No credentials, personal configs, or device dumps are included in
-this repository.
+(GPL). Several tools use the Afterglow project (GPL-3.0,
+https://github.com/harmonic-afterglow/afterglow), which is license-compatible
+with this repo: `build_1100_from_900.py`, `build_soundbar.py`,
+`merge_soundbar.py` and `postpatch_soundbar.py` import its API (config
+builder, migration, SsIr codecs, packer); `harmony_add_device.py` ports its
+SsIr codec but runs standalone (no Afterglow, no network). Device IR codesets
+originate from the Afterglow project and Flipper/IRDB. No credentials,
+personal configs, or device dumps are included in this repository.
