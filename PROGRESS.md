@@ -389,7 +389,9 @@ work/backup_vor_soundbar.EZHex` (original config).
   got a greyed-out, unmapped keypad) → V7 (plus volume rocker retarget).
   Final artifact `work/harmony1100_v7.ezhex`, flashed, readback
   `work/verify_v7_20261208.EZHex`: all 24 entries byte-identical. User
-  confirmed on device: numbers + play/pause work.
+  confirmed on device: numbers, play/pause and the volume rocker (Anynet+
+  fix) work. The 900 fix is assumed equivalent (same constellation, same
+  retarget; not yet tested on device).
 - Anynet+ root cause: the activity volume HardButtons win over the VOLUME
   role in the firmware. Rocker → TV → CEC/ARC → Samsung Anynet+ overlay on
   top of the soundbar OSD. The original soundbar remote talks IR directly,
